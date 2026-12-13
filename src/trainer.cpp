@@ -3,6 +3,7 @@
 #include "core.h"
 #include "natives.h"
 #include "overlay.h"
+#include "outfits.h"
 #include "spawn.h"
 #include "types.h"
 #include "vehicles.h"
@@ -95,6 +96,7 @@ struct State {
     bool  vehGod         = false;
     bool  seatbelt       = false;
     bool  warpIntoVeh    = true;
+    bool  replaceLastVeh = true;
     int   vehPowerIdx    = 0;
 
     bool  pauseClock     = false;
@@ -121,6 +123,8 @@ enum class Page {
     Vehicle,
     SpawnVehCats,
     SpawnVehList,
+    OutfitCats,
+    OutfitList,
     Teleport,
     Landmarks,
     World,
@@ -129,9 +133,10 @@ enum class Page {
 
 bool  g_menuOpen   = false;
 bool  g_welcomed   = false;
-Page  g_page       = Page::Main;
-int   g_vehCatIdx  = 0;
-int   g_sel        = 0;
+Page  g_page         = Page::Main;
+int   g_vehCatIdx    = 0;
+int   g_outfitCatIdx = 0;
+int   g_sel          = 0;
 int   g_scroll     = 0;
 bool  g_wasNoclip  = false;
 bool  g_wasInvis   = false;
@@ -501,6 +506,8 @@ std::string pageTitle(Page p) {
         case Page::Vehicle:      return L("载具选项", "Vehicle");
         case Page::SpawnVehCats: return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
         case Page::SpawnVehList: return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
+        case Page::OutfitCats:   return L("换装 — 警服与制服", "Outfits & Uniforms");
+        case Page::OutfitList:   return L(kOutfitCategories[g_outfitCatIdx].zh, kOutfitCategories[g_outfitCatIdx].en);
         case Page::Teleport:     return L("传送功能", "Teleport");
         case Page::Landmarks: return L("莱奥尼达热门地标", "Leonida Landmarks");
         case Page::World:     return L("世界与时间", "World & Time");
@@ -549,7 +556,8 @@ std::vector<MenuItem> buildItems(Page page) {
         }
         addSub("武器与战斗",     "Weapons & Combat",  Page::Weapons);
         addSub("载具选项",       "Vehicle Options",   Page::Vehicle);
-        addSub("刷出载具 (143款)","Spawn Vehicle (143)",Page::SpawnVehCats);
+        addSub("刷出载具 (273款)","Spawn Vehicle (273)",Page::SpawnVehCats);
+        addSub("换装 / 警服制服 (39套)","Outfits & Uniforms (39)",Page::OutfitCats);
         addSub("传送功能",       "Teleport",          Page::Teleport);
         addSub("世界与时间",     "World & Time",      Page::World);
         addSub("系统与状态",     "Settings & Status", Page::Settings);
@@ -642,8 +650,9 @@ std::vector<MenuItem> buildItems(Page page) {
             overlay::toast(L("已重置玩家动作", "Ped tasks cleared"));
         });
     } else if (page == Page::Vehicle) {
-        addSub("刷出载具 (143款)", "Spawn Vehicle (143)", Page::SpawnVehCats);
+        addSub("刷出载具 (273款)", "Spawn Vehicle (273)", Page::SpawnVehCats);
         addTog("刷出后自动上车", "Warp Into Spawned Vehicle", g_st.warpIntoVeh);
+        addTog("刷出时替换上一辆 (防重叠爆炸)", "Replace Previous Spawned Veh", g_st.replaceLastVeh);
         addTog("载具无敌 (防爆胎/不损)", "Vehicle God Mode", g_st.vehGod, [](bool on) {
             Ped p = N::PLAYER_PED_ID();
             Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
@@ -698,6 +707,7 @@ std::vector<MenuItem> buildItems(Page page) {
         });
     } else if (page == Page::SpawnVehCats) {
         addTog("刷出后自动上车", "Warp Into Spawned Vehicle", g_st.warpIntoVeh);
+        addTog("刷出时替换上一辆 (防重叠爆炸)", "Replace Previous Spawned Veh", g_st.replaceLastVeh);
         for (int i = 0; i < kVehCategoryCount; ++i) {
             const auto& cat = kVehCategories[i];
             std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(cat.count) + ")";
@@ -712,11 +722,45 @@ std::vector<MenuItem> buildItems(Page page) {
             const auto& m = cat.models[i];
             std::string displayName = L(m.zh, m.en);
             items.push_back({displayName, m.id, ItemKind::Action, false, [m, displayName]() {
-                std::string err = spawn::requestVehicle(m.key, displayName, g_st.warpIntoVeh);
+                std::string err = spawn::requestVehicle(m.key, displayName, m.kind,
+                                                        g_st.warpIntoVeh, g_st.replaceLastVeh, g_st.vehGod);
                 if (!err.empty()) {
                     overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
                 } else {
                     overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + displayName);
+                }
+            }, nullptr});
+        }
+    } else if (page == Page::OutfitCats) {
+        addAct("恢复原主角形象", "Back to Own Character", []() {
+            std::string err = spawn::restoreOwnPed(g_st.zh);
+            if (!err.empty()) {
+                overlay::toast(err);
+            } else {
+                overlay::toast(L("已恢复原主角形象", "Restored your own character"));
+            }
+        });
+        addInfo("状态 (需步行换装)", "Status (On Foot)",
+                spawn::isChangedPed() ? L("已换装", "Changed") : L("原主角", "Original"));
+        for (int i = 0; i < kOutfitCategoryCount; ++i) {
+            const auto& cat = kOutfitCategories[i];
+            std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(cat.count) + ")";
+            items.push_back({label, ">", ItemKind::Submenu, false, [i]() {
+                g_outfitCatIdx = i;
+                openPage(Page::OutfitList);
+            }, nullptr});
+        }
+    } else if (page == Page::OutfitList) {
+        const auto& cat = kOutfitCategories[g_outfitCatIdx];
+        for (int i = 0; i < cat.count; ++i) {
+            const auto& m = cat.models[i];
+            std::string displayName = L(m.zh, m.en);
+            items.push_back({displayName, "", ItemKind::Action, false, [m, displayName]() {
+                std::string err = spawn::requestPedSwitch(m.key, displayName, g_st.zh);
+                if (!err.empty()) {
+                    overlay::toast(err);
+                } else {
+                    overlay::toast(std::string(L("正在换装: ", "Equipping: ")) + displayName);
                 }
             }, nullptr});
         }
@@ -871,6 +915,8 @@ void handleMenuInput(const std::vector<MenuItem>& items) {
         if (g_page == Page::Landmarks) openPage(Page::Teleport);
         else if (g_page == Page::SpawnVehList) openPage(Page::SpawnVehCats);
         else if (g_page == Page::SpawnVehCats) openPage(Page::Main);
+        else if (g_page == Page::OutfitList) openPage(Page::OutfitCats);
+        else if (g_page == Page::OutfitCats) openPage(Page::Main);
         else if (g_page != Page::Main) openPage(Page::Main);
         else g_menuOpen = false;
     }
@@ -975,7 +1021,7 @@ void onTick() {
     }
 
     tickContinuousFeatures();
-    spawn::tick();
+    spawn::tick(g_st.vehGod);
     auto items = buildItems(g_page);
     handleMenuInput(items);
     core::setInputBlocked(g_menuOpen);

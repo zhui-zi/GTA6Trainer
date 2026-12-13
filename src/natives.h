@@ -70,6 +70,12 @@ inline void    SET_ENTITY_HEADING(Entity e, float heading) { core::invoke<void>(
 inline float   GET_ENTITY_SPEED(Entity e) { return core::invoke<float>(0x5ACC207E04945AEFull, e); }
 inline Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity e, Vector3 offset) { return core::invoke<Vector3>(0x4F1ED7B7E7660CD7ull, e, offset); }
 inline BOOL    HAS_COLLISION_LOADED_AROUND_ENTITY(Entity e) { return core::invoke<BOOL>(0xAD4630A3414E9FF6ull, e); }
+inline BOOL    DOES_ENTITY_EXIST(Entity e) { return core::invoke<BOOL>(0xD1F0E9882BD42914ull, e); }
+inline void    SET_ENTITY_AS_MISSION_ENTITY(Entity e, BOOL p1, BOOL p2) { core::invoke<void>(0xF7D1A79123E63D77ull, e, p1, p2); }
+inline void    DELETE_ENTITY(Any entityPtr) { core::invoke<void>(0x42E65B68B32C7387ull, entityPtr); }
+inline void    DELETE_VEHICLE(Any vehPtr) { core::invoke<void>(0x73B58F071DF56F62ull, vehPtr); }
+inline void    DELETE_PED(Any pedPtr) { core::invoke<void>(0x066C9A3A33F10EBFull, pedPtr); }
+inline BOOL    CHANGE_PLAYER_PED(int playerIdx, Entity ped, BOOL p2, BOOL p3, BOOL p4) { return core::invoke<BOOL>(0x0AB768C90340657Cull, playerIdx, ped, p2, p3, p4); }
 
 // Ped / Player
 inline void  VI_SET_PED_VITAL(Entity p, float val, int idx) { core::invoke<void>(0xC3357AF4A6E5DEC9ull, p, val, idx); }
