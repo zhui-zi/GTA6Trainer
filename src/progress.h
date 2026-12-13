@@ -19,6 +19,7 @@ void tick();
 
 // Fitness / Attributes (0..100)
 bool isFitnessAvailable();
+int  getFitnessRank(int character, int attrIdx);  // returns 0..100, or -1 if unavailable
 std::string setFitnessRank(int character, int attrIdx, int rank, bool zh);
 std::string setAllFitnessRanks(int character, const int ranks[4], bool zh);
 

@@ -576,6 +576,11 @@ void openPage(Page p) {
     g_page   = p;
     g_sel    = 0;
     g_scroll = 0;
+    if (p == Page::Progress) {
+        auto who = spawn::currentProtagonist();
+        if (who == spawn::Protagonist::Lucia) g_st.progCharIdx = progress::kCharLucia;
+        else if (who == spawn::Protagonist::Jason) g_st.progCharIdx = progress::kCharJason;
+    }
 }
 
 std::string pageTitle(Page p) {
@@ -780,7 +785,9 @@ std::vector<MenuItem> buildItems(Page page) {
         };
         for (int a = 0; a < 4; ++a) {
             int val = g_st.fitnessRanks[ch][a];
-            addChoice(kAttrZh[a], kAttrEn[a], std::to_string(val),
+            int cur = progress::getFitnessRank(ch, a);
+            std::string disp = (cur >= 0) ? (std::to_string(cur) + "->" + std::to_string(val)) : std::to_string(val);
+            addChoice(kAttrZh[a], kAttrEn[a], disp,
                       [ch, a](int dir) {
                           g_st.fitnessRanks[ch][a] = std::clamp(g_st.fitnessRanks[ch][a] + dir * 10, 0, 100);
                       },

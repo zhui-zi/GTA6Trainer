@@ -111,7 +111,10 @@ inline void SET_CURRENT_PED_WEAPON(Entity p, Hash weapon, BOOL equipNow, int p3,
 inline void GIVE_WEAPON_COLLECTION_TO_PED(Entity p, Hash collection, Hash reason) { core::invoke<void>(0x338DA2FB7665FB50ull, p, collection, reason); }
 
 // Fitness / Character Attributes, Criminal Profile & Relationship (build 1.0.2.1 verified IDs)
+inline int   GET_ATTRIBUTE_RANK(Entity p, int attrIdx) { return core::invoke<int>(0xD6FBF21F5B371DC1ull, p, attrIdx); }
+inline void  SET_ATTRIBUTE_BASE_RANK(Entity p, int attrIdx, int rank) { core::invoke<void>(0xA2B82B1AA25ED1FDull, p, attrIdx, rank); }
 inline void  VI_SET_CHAR_ATTRIBUTE_RANK(Hash charKey, int attrIdx, int rank) { core::invoke<void>(0xC9441974E6FA0BD7ull, charKey, attrIdx, rank); }
+inline BOOL  VI_STAT_ID_GET_INT(Any statIdPtr, Any outIntPtr) { return core::invoke<BOOL>(0x37FD10C1898043D5ull, statIdPtr, outIntPtr); }
 inline BOOL  VI_STAT_ID_SET_INT(Any statIdPtr, int value) { return core::invoke<BOOL>(0x6A19A1115B220A20ull, statIdPtr, value); }
 inline int   VI_GET_CRIMINAL_PROFILE_LEVEL(Hash charKey) { return core::invoke<int>(0x6FD083FFCF8D1155ull, charKey); }
 inline int   VI_GET_CRIMINAL_PROFILE_STATE(Hash charKey) { return core::invoke<int>(0x8E7E5529D775CC9Full, charKey); }

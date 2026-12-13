@@ -22,10 +22,13 @@ namespace {
 constexpr uint32_t kKnownBuild = 1794606036u;
 
 // Protagonist keys & stat scopes (0 = Lucia, 1 = Jason)
-constexpr uint32_t kCharKeys[2]      = {0x2FE5AF54u, 0x257E5BACu};
-constexpr uint32_t kCharScopes[2]    = {0xB3634B85u, 0x25350E5Cu};
-constexpr uint32_t kAttrItems[4]     = {0x9DCAFF51u, 0xBCE54899u, 0x5370CE85u, 0x3FCF821Au};
-constexpr uint32_t kStatKinds[2]     = {0xE118B47Eu, 0x87F41B44u};
+constexpr uint32_t kCharKeys[2]         = {0x2FE5AF54u, 0x257E5BACu};
+constexpr uint32_t kCharScopes[2]       = {0xB3634B85u, 0x25350E5Cu};
+constexpr uint64_t kCharModels[2]       = {0x6B13B6B43F959856ull, 0xFBF1DAE41545B75Dull};  // Lucia, Jason
+constexpr uint32_t kAttrItems[4]        = {0x9DCAFF51u, 0xBCE54899u, 0x5370CE85u, 0x3FCF821Au};
+constexpr uint32_t kGymItems[4]         = {0u, 0x151FA137u, 0xBA36579Au, 0xE391E9E5u};  // none, cardio, muscle, focus
+constexpr uint32_t kStatKinds[2]        = {0xE118B47Eu, 0x87F41B44u};  // rank, points
+constexpr uint32_t kStatKindCurrentLvl  = 0x29BF0DEEu;                 // currentlevel
 
 // Scarlett 1.0.2.1 verified RVAs
 constexpr uintptr_t kRvaRelationshipObj = 0x0A94B7A8u;
@@ -43,7 +46,10 @@ constexpr uintptr_t kRvaCatalogMgrPtr   = 0x0ABB75A0u;
 constexpr uintptr_t kRvaCatalogLookup   = 0x00B1ED80u;
 
 // Native IDs used for availability checks
+constexpr uint64_t kNatAttrRankGet      = 0xD6FBF21F5B371DC1ull;
+constexpr uint64_t kNatAttrBaseRankSet  = 0xA2B82B1AA25ED1FDull;
 constexpr uint64_t kNatAttrRankSet      = 0xC9441974E6FA0BD7ull;
+constexpr uint64_t kNatStatIdGetInt     = 0x37FD10C1898043D5ull;
 constexpr uint64_t kNatStatIdSetInt     = 0x6A19A1115B220A20ull;
 constexpr uint64_t kNatCrimScore        = 0x4FA3A918D3A62600ull;
 constexpr uint64_t kNatCrimLevel        = 0x6FD083FFCF8D1155ull;
@@ -350,6 +356,25 @@ bool isFitnessAvailable() {
     return core::nativeExists(kNatAttrRankSet) && core::nativeExists(kNatStatIdSetInt);
 }
 
+int getFitnessRank(int character, int attrIdx) {
+    if (character < 0 || character > 1 || attrIdx < 0 || attrIdx > 3) return -1;
+    if (core::nativeExists(kNatAttrRankGet)) {
+        Ped p = N::PLAYER_PED_ID();
+        if (p.valid() && N::GET_ENTITY_MODEL(p) == kCharModels[character]) {
+            int live = N::GET_ATTRIBUTE_RANK(p, attrIdx);
+            if (live >= 0) return live;
+        }
+    }
+    if (core::nativeExists(kNatStatIdGetInt)) {
+        StatId id{kStatKinds[0], kAttrItems[attrIdx], kCharScopes[character], -1};
+        int val = -1;
+        if (N::VI_STAT_ID_GET_INT(reinterpret_cast<Any>(&id), reinterpret_cast<Any>(&val)) && val >= 0) {
+            return val;
+        }
+    }
+    return -1;
+}
+
 std::string setFitnessRank(int character, int attrIdx, int rank, bool zh) {
     if (!isFitnessAvailable()) return zh ? "健身/属性原生接口未就绪" : "Fitness natives unavailable";
     if (character < 0 || character > 1 || attrIdx < 0 || attrIdx > 3) {
@@ -360,6 +385,13 @@ std::string setFitnessRank(int character, int attrIdx, int rank, bool zh) {
     N::VI_SET_CHAR_ATTRIBUTE_RANK(kCharKeys[character], attrIdx, rank);
     N::VI_SET_CHAR_ATTRIBUTE_RANK(kCharKeys[character], attrIdx + 30, rank);
 
+    Ped p = N::PLAYER_PED_ID();
+    bool isActiveChar = p.valid() && (N::GET_ENTITY_MODEL(p) == kCharModels[character]);
+    if (isActiveChar && core::nativeExists(kNatAttrBaseRankSet)) {
+        N::SET_ATTRIBUTE_BASE_RANK(p, attrIdx, rank);
+        N::SET_ATTRIBUTE_BASE_RANK(p, attrIdx + 30, rank);
+    }
+
     bool ok = true;
     for (uint32_t kind : kStatKinds) {
         StatId id{kind, kAttrItems[attrIdx], kCharScopes[character], -1};
@@ -367,7 +399,25 @@ std::string setFitnessRank(int character, int attrIdx, int rank, bool zh) {
             ok = false;
         }
     }
-    core::log("progress: setFitnessRank char=%d attr=%d rank=%d ok=%d", character, attrIdx, rank, ok ? 1 : 0);
+
+    bool gymOk = true;
+    if (kGymItems[attrIdx] != 0) {
+        StatId gymId{kStatKindCurrentLvl, kGymItems[attrIdx], kCharScopes[character], -1};
+        gymOk = (N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&gymId), rank) != 0);
+    }
+
+    if (isActiveChar) {
+        int maxHp = N::GET_ENTITY_MAX_HEALTH(p, FALSE);
+        if (maxHp > 0) N::SET_ENTITY_HEALTH(p, maxHp, Entity{}, FALSE, FALSE);
+        for (int i = 0; i < 6; ++i) {
+            float vmax = N::VI_GET_PED_VITAL_MAX(p, i);
+            if (vmax > 0.0f) N::VI_SET_PED_VITAL(p, vmax, i);
+        }
+    }
+
+    int after = getFitnessRank(character, attrIdx);
+    core::log("progress: setFitnessRank char=%d attr=%d target=%d active=%d ok=%d gymOk=%d readback=%d",
+              character, attrIdx, rank, isActiveChar ? 1 : 0, ok ? 1 : 0, gymOk ? 1 : 0, after);
     return ok ? "" : (zh ? "属性统计项写入未完全确认" : "Stat update unconfirmed");
 }
 
