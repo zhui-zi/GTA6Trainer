@@ -32,7 +32,7 @@ struct ClothingSlot {
 // Blazers/jackets are paired with sleeveless inner tanks to prevent sleeve clipping.
 
 // ============================================================================
-// Category 0: Law Enforcement & Tactical (11 sets)
+// Category 0: Law Enforcement, Military & Special Forces (19 sets)
 // ============================================================================
 inline constexpr uint32_t kSetPolice[] = {
     0xC8D69F59u,  // Police Uniform Cap
@@ -139,18 +139,115 @@ inline constexpr uint32_t kSetBodyguard[] = {
     0x91E08F75u,  // Old Leather Work Boots (Distressed Black)
 };
 
+inline constexpr uint32_t kSetDesertSpecOps[] = {
+    0xFB5F68F6u,  // Henley Top (Taupe) — arm-safe under Body Armor
+    0xCF6B169Fu,  // Body Armor (Brown)
+    0x54C397B0u,  // Military Duty Belt
+    0x960AC1F8u,  // Tactical Over-Ear Headset
+    0x0EFB4F91u,  // Neck Gaiter (Beige & Green Camo)
+    0x89174C8Cu,  // Tactical Gloves
+    0x9E2FF786u,  // Tactical Cargos (Muted Brown)
+    0x28179FECu,  // Lightweight Hiking Boots (Tan)
+};
+
+inline constexpr uint32_t kSetUrbanSpecOps[] = {
+    0xE244EEE5u,  // Eris Origins Long Sleeve Top (Gray) — arm-safe under Body Armor
+    0x63EEBFA8u,  // Body Armor (Black)
+    0x54C397B0u,  // Military Duty Belt
+    0x960AC1F8u,  // Tactical Over-Ear Headset
+    0x75549C46u,  // Neck Gaiter (Black)
+    0x23AB051Fu,  // Wrap Shades (Gray Camo)
+    0x89174C8Cu,  // Tactical Gloves
+    0x436606B6u,  // Kneepad Utility Cargos (Black Camo)
+    0x0284D4C7u,  // Lightweight Tactical Boots (Gray)
+};
+
+inline constexpr uint32_t kSetNightGhost[] = {
+    0xA71F3E5Du,  // Aimtru Boonie Hat (Black)
+    0x2A8B7F69u,  // Black Long Sleeve Tactical Top
+    0x63EEBFA8u,  // Body Armor (Black)
+    0x54C397B0u,  // Military Duty Belt
+    0x75549C46u,  // Neck Gaiter (Black)
+    0x67BE753Au,  // Shield Aviators (Black & Black)
+    0x89174C8Cu,  // Tactical Gloves
+    0x436606B6u,  // Kneepad Utility Cargos (Black Camo)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kSetWoodlandCommando[] = {
+    0xBE055882u,  // Army Cap (Earthy Green)
+    0x9319F3EAu,  // Military Shirt (Gray Moss)
+    0x03FC7FC1u,  // Body Armor (Earthy Green)
+    0x54C397B0u,  // Military Duty Belt
+    0x6412F9C3u,  // Neck Gaiter (Dark Olive)
+    0x960AC1F8u,  // Tactical Over-Ear Headset
+    0x89174C8Cu,  // Tactical Gloves
+    0x31BD6365u,  // Kneepad Utility Cargos (Deep Olive Camo)
+    0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
+};
+
+inline constexpr uint32_t kSetUsArmyInfantry[] = {
+    0x95440700u,  // Army Cap (Earthy Camo)
+    0xF207AA60u,  // US Army Jacket (Worn Beige)
+    0xDD566590u,  // Black Tank Top
+    0x54C397B0u,  // Military Duty Belt
+    0x89174C8Cu,  // Tactical Gloves
+    0x0D079399u,  // Large Pocket Cargos (Khaki Digital Camo)
+    0x28179FECu,  // Lightweight Hiking Boots (Tan)
+};
+
+inline constexpr uint32_t kSetJungleAssault[] = {
+    0x594D7B7Au,  // ARM Boonie Hat (Earthy Green)
+    0xACAED6BDu,  // Jungle Jacket (Green Duck Camo)
+    0x64DD5A9Bu,  // Fitted Tank (Olive)
+    0x54C397B0u,  // Military Duty Belt
+    0x1839620Du,  // Neck Gaiter (Green Duck Camo)
+    0x89174C8Cu,  // Tactical Gloves
+    0x64F1C9CDu,  // Pocket Utility Cargos (Olive Duck Camo)
+    0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
+};
+
+inline constexpr uint32_t kSetMarineDigital[] = {
+    0x2900AE77u,  // Army Cap (Black)
+    0x9319F3EAu,  // Military Shirt (Gray Moss)
+    0x63EEBFA8u,  // Body Armor (Black)
+    0x54C397B0u,  // Military Duty Belt
+    0x4665B0C8u,  // Shooting Glasses (Leafy Camo & Brown)
+    0x89174C8Cu,  // Tactical Gloves
+    0xC2087F54u,  // Slim Fit Cargos (Green Digital Camo)
+    0xE49462F2u,  // Combat Boots
+};
+
+inline constexpr uint32_t kSetTigerRecon[] = {
+    0xBAE12188u,  // Bigness Ski Mask (Navy & Green Tiger Camo)
+    0x2A8B7F69u,  // Black Long Sleeve Tactical Top
+    0x03FC7FC1u,  // Body Armor (Earthy Green)
+    0x997B6A37u,  // Tactical Harness
+    0x89174C8Cu,  // Tactical Gloves
+    0xCC0ED340u,  // Slim Classic Cargos (Navy & Green Tiger Camo)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
 inline constexpr OutfitPreset kPresetCat0[] = {
-    {"VCPD 修身巡警 (午夜蓝修身+墨镜+腰带)", "VCPD Slim Patrol Officer",  kSetPolice,        7},
-    {"高速州警修身制服 (冰蓝衬衫+黑修身裤)", "Highway Trooper (Slim)",    kSetHighwayCop,    7},
-    {"VCPD 黑色战术警官 (黑修身+防弹衣+腰带)","VCPD Tactical Duty Officer",kSetTacticalCop,   8},
-    {"SWAT 重装特警 (护甲+护臂+护膝裤)",     "SWAT Heavy Tactical",       kSetSwat,          7},
-    {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)",   "Military Tactical Soldier", kSetSoldier,       7},
-    {"丛林侦察狙击手 (奔尼帽+林地迷彩)",     "Jungle Recon Sniper",       kSetJungleSniper,  6},
-    {"劫匪蒙面套装 (曲棍球面具+防弹衣)",     "Heist Masked Robber",       kSetHeist,         6},
-    {"便衣侦探套装 (野战夹克+耳麦+墨镜)",     "Undercover Detective",      kSetDetective,     7},
-    {"特勤防弹便衣 (黑防弹衣+黑战术裤)",     "Plainclothes Tactical",     kSetTacticalPlain, 6},
-    {"军旅野战风衣 (迷彩军帽+卡其迷彩裤)",   "Army Field Windbreaker",    kSetArmyField,     5},
-    {"黑衣武装保镖 (黑防弹衣+全黑护目镜)",   "Armored Black Bodyguard",   kSetBodyguard,     6},
+    {"VCPD 修身巡警 (午夜蓝修身+墨镜+腰带)", "VCPD Slim Patrol Officer",  kSetPolice,          7},
+    {"高速州警修身制服 (冰蓝衬衫+黑修身裤)", "Highway Trooper (Slim)",    kSetHighwayCop,      7},
+    {"VCPD 黑色战术警官 (黑修身+防弹衣+腰带)","VCPD Tactical Duty Officer",kSetTacticalCop,     8},
+    {"SWAT 重装特警 (护甲+护臂+护膝裤)",     "SWAT Heavy Tactical",       kSetSwat,            7},
+    {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)",   "Military Tactical Soldier", kSetSoldier,         7},
+    {"丛林侦察狙击手 (奔尼帽+林地迷彩)",     "Jungle Recon Sniper",       kSetJungleSniper,    6},
+    {"劫匪蒙面套装 (曲棍球面具+防弹衣)",     "Heist Masked Robber",       kSetHeist,           6},
+    {"便衣侦探套装 (野战夹克+耳麦+墨镜)",     "Undercover Detective",      kSetDetective,       7},
+    {"特勤防弹便衣 (黑防弹衣+黑战术裤)",     "Plainclothes Tactical",     kSetTacticalPlain,   6},
+    {"军旅野战风衣 (迷彩军帽+卡其迷彩裤)",   "Army Field Windbreaker",    kSetArmyField,       5},
+    {"黑衣武装保镖 (黑防弹衣+全黑护目镜)",   "Armored Black Bodyguard",   kSetBodyguard,       6},
+    {"沙漠特种兵 (棕迷彩作战服+沙色防弹衣)", "Desert Special Ops",        kSetDesertSpecOps,   8},
+    {"都市反恐特种兵 (灰迷彩作战服+黑护甲)", "Urban Grey Spec-Ops",       kSetUrbanSpecOps,    9},
+    {"暗夜幽灵特种兵 (黑奔尼帽+黑面罩全黑)", "Night Ops Ghost",           kSetNightGhost,      9},
+    {"重装林地特种兵 (军绿军帽+深橄榄护膝)", "Woodland Heavy Commando",   kSetWoodlandCommando,9},
+    {"美军常规陆军 (沙色美军夹克+数码迷彩)", "U.S. Army Infantry",        kSetUsArmyInfantry,  7},
+    {"丛林野战突击兵 (绿鸭迷彩夹克+奔尼帽)", "Jungle Field Assault",      kSetJungleAssault,   8},
+    {"海军陆战队 (军装衬衫+绿数码迷彩+军靴)","Marine Digital Camo",       kSetMarineDigital,   8},
+    {"虎纹特种侦察兵 (虎纹头套+战术背带)",   "Tiger Camo Recon",          kSetTigerRecon,      7},
 };
 
 // ============================================================================
@@ -589,7 +686,7 @@ inline constexpr uint32_t kSetProRacer[] = {
 
 inline constexpr uint32_t kSetSkiMaskHeist[] = {
     0xBD62256Eu,  // Hoxxoh Ski Mask (Black & White)
-    0x2EB4CF52u,  // Quarter Zip Tactical Shirt (Gray Camo)
+    0xE244EEE5u,  // Eris Origins Long Sleeve Top (Gray)
     0x63EEBFA8u,  // Black Body Armor
     0x89174C8Cu,  // Tactical Gloves
     0x7DCFB6C3u,  // Slim Classic Cargos (Black Contrast Stitch)
@@ -612,7 +709,7 @@ inline constexpr OutfitPreset kPresetCat5[] = {
 };
 
 inline constexpr OutfitPresetCategory kOutfitPresetCategories[] = {
-    {"执法与战术套装",     "Police & Tactical",        kPresetCat0, 11},
+    {"执法、军旅与特种兵", "Police & Special Forces",  kPresetCat0, 19},
     {"西装与大佬穿搭",     "Suits & Boss",             kPresetCat1, 11},
     {"罪城花衬衫与夜店",   "Vice Shirts & Nightclub",  kPresetCat2,  8},
     {"街头、潮酷与复古",   "Street & Americana",       kPresetCat3, 12},
@@ -620,23 +717,30 @@ inline constexpr OutfitPresetCategory kOutfitPresetCategories[] = {
     {"泳装、赤膊与个性",   "Swim, Shirtless & Fun",    kPresetCat5, 12},
 };
 inline constexpr int kOutfitPresetCategoryCount = 6;
-inline constexpr int kOutfitPresetTotalCount    = 62;
+inline constexpr int kOutfitPresetTotalCount    = 70;
 
 // ============================================================================
-// Single Gear Pieces (24 verified items — preserves current outfit)
+// Single Gear Pieces (32 verified items — preserves current outfit)
 // ============================================================================
 inline constexpr GarmentPiece kSinglePieces[] = {
     {"大檐警帽 (警用制服帽)",         "Police Uniform Cap",          0xC8D69F59u},
     {"消防局鸭舌帽 (黑色)",           "PG Fire Service Cap",         0x723FF14Au},
+    {"军帽 (军绿色)",                 "Army Cap (Earthy Green)",     0xBE055882u},
+    {"军帽 (迷彩款)",                 "Army Cap (Earthy Camo)",      0x95440700u},
+    {"军帽 (黑色)",                   "Army Cap (Black)",            0x2900AE77u},
+    {"黑色战术奔尼帽",                "Aimtru Boonie Hat (Black)",   0xA71F3E5Du},
     {"警用武装腰带 (配枪套)",         "Police Duty Belt",            0x03B49E0Fu},
     {"军用战术腰带",                  "Military Duty Belt",          0x54C397B0u},
     {"SWAT 重型防弹护甲",             "SWAT Heavy Torso Armor",      0x5599FB5Bu},
     {"SWAT 护臂护甲",                 "SWAT Arm Armor",              0xF6343F87u},
     {"黑色军用防弹衣",                "Black Body Armor",            0x63EEBFA8u},
     {"军绿色防弹衣",                  "Green Body Armor",            0x03FC7FC1u},
+    {"沙漠棕军用防弹衣",              "Brown Body Armor",            0xCF6B169Fu},
     {"黑色战术手套",                  "Tactical Gloves",             0x89174C8Cu},
     {"警用隐蔽耳麦",                  "Police Inner Earpiece",       0x3023C5CDu},
     {"战术降噪耳机",                  "Tactical Over-Ear Headset",   0x960AC1F8u},
+    {"黑色战术面罩 (脖套)",           "Black Tactical Neck Gaiter",  0x75549C46u},
+    {"迷彩战术面罩 (沙绿)",           "Camo Tactical Neck Gaiter",   0x0EFB4F91u},
     {"战斗机飞行员头盔",              "Flight Helmet (Gray)",        0xC117F097u},
     {"黑色越野摩托头盔",              "Off-Road Moto Helmet",        0xDC20DCA0u},
     {"防毒面具 (Gas Mask)",           "Gas Mask",                    0xC961C1DEu},
@@ -644,14 +748,15 @@ inline constexpr GarmentPiece kSinglePieces[] = {
     {"曲棍球战术面具 (黑白)",         "Hockey Mask (Black & White)", 0x88C33563u},
     {"金边飞行员墨镜",                "Gold Aviator Sunglasses",     0x30860462u},
     {"银色反光飞行员墨镜",            "Silver Mirrored Aviators",    0xF9F575BDu},
+    {"灰黑色长袖战术上衣",              "Gray Tactical Long Sleeve",   0xE244EEE5u},
     {"黑色修身西装外套",              "Fitted Black Suit Jacket",    0x9519B992u},
     {"深蓝长袖制服风衬衫",            "Muted Blue Long Sleeve Shirt",0x47B41AF7u},
     {"黑色工装战术长裤",              "Black Slim Classic Cargos",   0x7DCFB6C3u},
     {"深蓝警风战术长裤",              "Dark Blue Slim Cargos",       0xAEB810C7u},
-    {"黑色西裤",                      "Black Dress Pants",           0x2BDB9191u},
     {"黑色轻便战术靴",                "Black Tactical Boots",        0xC906E1C8u},
+    {"军用重型作战靴",                "Military Combat Boots",       0xE49462F2u},
 };
-inline constexpr int kSinglePieceCount = 24;
+inline constexpr int kSinglePieceCount = 32;
 
 inline constexpr ClothingSlot kRemovableSlots[] = {
     {"脱下帽子",         "Remove Hat",        0x9925C067u},

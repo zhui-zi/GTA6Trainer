@@ -101,6 +101,24 @@ inline void SET_RELATIONSHIP_BETWEEN_GROUPS(int relationship, Hash group1, Hash 
 // Weapons / Combat
 inline void SET_PED_INFINITE_AMMO_CLIP(Entity p, BOOL toggle) { core::invoke<void>(0x494358BE0455E1F9ull, p, toggle); }
 inline void ADD_EXPLOSION(Vector3 pos, int type, float damageScale, BOOL audible, BOOL invisible, float camShake) { core::invoke<void>(0x6256DACF8290A709ull, pos, type, damageScale, audible, invisible, camShake); }
+inline BOOL REFILL_AMMO_IN_CURRENT_PED_WEAPON(Entity p) { return core::invoke<BOOL>(0x543FAA0BF5D54848ull, p); }
+inline BOOL IS_WEAPON_VALID(Hash weapon) { return core::invoke<BOOL>(0xA30CCB4C6C838EE9ull, weapon); }
+inline BOOL HAS_PED_GOT_WEAPON(Entity p, Hash weapon, int mode, BOOL p3) { return core::invoke<BOOL>(0x770BD74372134FD0ull, p, weapon, mode, p3); }
+inline BOOL GET_CURRENT_PED_WEAPON(Entity p, Any outWeaponPtr, int p2, BOOL p3) { return core::invoke<BOOL>(0x465FE2ABC5781BB4ull, p, outWeaponPtr, p2, p3); }
+inline void SET_CURRENT_PED_WEAPON(Entity p, Hash weapon, BOOL equipNow, int p3, BOOL p4, BOOL p5, int p6) { core::invoke<void>(0xAB6883F352096D4Dull, p, weapon, equipNow, p3, p4, p5, p6); }
+inline void GIVE_WEAPON_COLLECTION_TO_PED(Entity p, Hash collection, Hash reason) { core::invoke<void>(0x338DA2FB7665FB50ull, p, collection, reason); }
+
+// Fitness / Character Attributes, Criminal Profile & Relationship (build 1.0.2.1 verified IDs)
+inline void  VI_SET_CHAR_ATTRIBUTE_RANK(Hash charKey, int attrIdx, int rank) { core::invoke<void>(0xC9441974E6FA0BD7ull, charKey, attrIdx, rank); }
+inline BOOL  VI_STAT_ID_SET_INT(Any statIdPtr, int value) { return core::invoke<BOOL>(0x6A19A1115B220A20ull, statIdPtr, value); }
+inline int   VI_GET_CRIMINAL_PROFILE_LEVEL(Hash charKey) { return core::invoke<int>(0x6FD083FFCF8D1155ull, charKey); }
+inline int   VI_GET_CRIMINAL_PROFILE_STATE(Hash charKey) { return core::invoke<int>(0x8E7E5529D775CC9Full, charKey); }
+inline void  VI_RESET_CRIMINAL_PROFILE_STATE(Hash charKey, int state) { core::invoke<void>(0xB99BA0E3611EFFBBull, charKey, state); }
+inline void  VI_TRIGGER_CRIMINAL_PROFILE_EVENT(Hash charKey, Hash action, Vector3 pos) { core::invoke<void>(0x708516B9C4A33070ull, charKey, action, pos); }
+inline void  VI_SET_CRIMINAL_PROFILE_SCORE(Hash charKey, float score) { core::invoke<void>(0x4FA3A918D3A62600ull, charKey, score); }
+inline float VI_GET_RELATIONSHIP_POINTS() { return core::invoke<float>(0x90E741FD01D39097ull); }
+inline void  VI_SET_RELATIONSHIP_POINTS(int points, uint32_t flags) { core::invoke<void>(0xE511D254B392363Dull, points, flags); }
+inline void  VI_SET_RELATIONSHIP_GRADE(int grade) { core::invoke<void>(0x3F29BC097139E9E0ull, grade); }
 
 // Vehicle
 inline Entity GET_VEHICLE_PED_IS_USING(Entity p, BOOL p1) { return core::invoke<Entity>(0xE5D157829F6B52FEull, p, p1); }

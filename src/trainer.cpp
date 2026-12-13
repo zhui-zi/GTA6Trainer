@@ -4,9 +4,11 @@
 #include "natives.h"
 #include "overlay.h"
 #include "outfits.h"
+#include "progress.h"
 #include "spawn.h"
 #include "types.h"
 #include "vehicles.h"
+#include "weapons.h"
 
 #include <windows.h>
 #include <xinput.h>
@@ -112,6 +114,11 @@ struct State {
     bool  noTraffic      = false;
     bool  noPeds         = false;
 
+    int   progCharIdx    = progress::kCharJason;  // 0=Lucia, 1=Jason
+    int   fitnessRanks[2][4] = {{100, 100, 100, 100}, {100, 100, 100, 100}};
+    int   crimTarget[2]  = {0, 0};
+    int   relTarget      = 100;
+
     SavedPos slots[3];
 } g_st;
 
@@ -126,7 +133,10 @@ struct TeleportTask {
 enum class Page {
     Main,
     Player,
+    Progress,
     Weapons,
+    SpawnWeapCats,
+    SpawnWeapList,
     Vehicle,
     SpawnVehCats,
     SpawnVehList,
@@ -145,6 +155,7 @@ bool  g_menuOpen   = false;
 bool  g_welcomed   = false;
 Page  g_page         = Page::Main;
 int   g_vehCatIdx    = 0;
+int   g_weapCatIdx   = 0;
 int   g_outfitCatIdx = 0;
 int   g_sel          = 0;
 int   g_scroll     = 0;
@@ -602,21 +613,24 @@ void openPage(Page p) {
 
 std::string pageTitle(Page p) {
     switch (p) {
-        case Page::Main:      return L("主菜单", "Main Menu");
-        case Page::Player:    return L("玩家选项", "Player");
-        case Page::Weapons:   return L("武器与战斗", "Weapons & Combat");
-        case Page::Vehicle:      return L("载具选项", "Vehicle");
-        case Page::SpawnVehCats: return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
-        case Page::SpawnVehList: return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
-        case Page::OutfitCats:    return L("主角换装 — 62套穿搭与装备", "Protagonist Wardrobe (62 Sets)");
+        case Page::Main:          return L("主菜单", "Main Menu");
+        case Page::Player:        return L("玩家选项", "Player");
+        case Page::Progress:      return L("主角成长 — 健身 / 侧写 / 亲密度", "Fitness, Profile & Relationship");
+        case Page::Weapons:       return L("武器与战斗", "Weapons & Combat");
+        case Page::SpawnWeapCats: return L("刷出武器 — 选择分类 (106款)", "Spawn Weapon — Category (106)");
+        case Page::SpawnWeapList: return L(kWeaponCategories[g_weapCatIdx].zh, kWeaponCategories[g_weapCatIdx].en);
+        case Page::Vehicle:       return L("载具选项", "Vehicle");
+        case Page::SpawnVehCats:  return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
+        case Page::SpawnVehList:  return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
+        case Page::OutfitCats:    return L("主角换装 — 70套穿搭与装备", "Protagonist Wardrobe (70 Sets)");
         case Page::OutfitPresets: return L(kOutfitPresetCategories[g_outfitCatIdx].zh, kOutfitPresetCategories[g_outfitCatIdx].en);
-        case Page::OutfitPieces:  return L("单件警用与战术装备", "Single Gear Pieces");
+        case Page::OutfitPieces:  return L("单件警用与军旅装备", "Single Gear Pieces");
         case Page::OutfitRemove:  return L("脱下部位 / 清空服装", "Remove Clothing Slots");
         case Page::PoliceDuty:    return L("扮演警察 — 警察执勤模式", "Police Duty Roleplay");
-        case Page::Teleport:     return L("传送功能", "Teleport");
-        case Page::Landmarks: return L("莱奥尼达热门地标", "Leonida Landmarks");
-        case Page::World:     return L("世界与时间", "World & Time");
-        case Page::Settings:  return L("系统与状态", "Settings & Info");
+        case Page::Teleport:      return L("传送功能", "Teleport");
+        case Page::Landmarks:     return L("莱奥尼达热门地标", "Leonida Landmarks");
+        case Page::World:         return L("世界与时间", "World & Time");
+        case Page::Settings:      return L("系统与状态", "Settings & Info");
     }
     return "";
 }
@@ -652,7 +666,8 @@ std::vector<MenuItem> buildItems(Page page) {
     };
 
     if (page == Page::Main) {
-        addSub("玩家选项",       "Player Options",    Page::Player);
+        addSub("玩家选项",                 "Player Options",            Page::Player);
+        addSub("主角成长 (健身/侧写/亲密度)","Fitness / Profile / Rel.",  Page::Progress);
         {
             int64_t c = cash::getCash();
             char cbuf[48];
@@ -661,15 +676,16 @@ std::vector<MenuItem> buildItems(Page page) {
             items.push_back({L("增加现金 (补满随身现金)", "Add Cash (Refill Max)"), cbuf, ItemKind::Choice, false,
                              doAddCash, [](int) { doAddCash(); }});
         }
-        addSub("武器与战斗",     "Weapons & Combat",  Page::Weapons);
-        addSub("载具选项",       "Vehicle Options",   Page::Vehicle);
-        addSub("刷出载具 (273款)","Spawn Vehicle (273)",Page::SpawnVehCats);
-        addSub("扮演警察 / 执勤模式","Police Duty Roleplay",Page::PoliceDuty);
-        addSub("主角换装 (62套穿搭/装备)","Protagonist Wardrobe (62)",Page::OutfitCats);
-        addSub("传送功能",       "Teleport",          Page::Teleport);
-        addSub("世界与时间",     "World & Time",      Page::World);
-        addSub("系统与状态",     "Settings & Status", Page::Settings);
+        addSub("武器与战斗 (含刷武器)",    "Weapons & Spawner (106)",   Page::Weapons);
+        addSub("载具选项",                 "Vehicle Options",           Page::Vehicle);
+        addSub("刷出载具 (273款)",         "Spawn Vehicle (273)",       Page::SpawnVehCats);
+        addSub("扮演警察 / 执勤模式",      "Police Duty Roleplay",      Page::PoliceDuty);
+        addSub("主角换装 (70套穿搭/装备)", "Protagonist Wardrobe (70)", Page::OutfitCats);
+        addSub("传送功能",                 "Teleport",                  Page::Teleport);
+        addSub("世界与时间",               "World & Time",              Page::World);
+        addSub("系统与状态",               "Settings & Status",         Page::Settings);
     } else if (page == Page::Player) {
+        addSub("主角成长 (健身/侧写/亲密度)", "Fitness / Profile / Rel.", Page::Progress);
         {
             int64_t c = cash::getCash();
             char cbuf[48];
@@ -747,7 +763,117 @@ std::vector<MenuItem> buildItems(Page page) {
                 saveConfig(false);
             });
         }
+    } else if (page == Page::Progress) {
+        int ch = std::clamp(g_st.progCharIdx, 0, 1);
+        const char* charLabelZh = (ch == progress::kCharJason) ? "杰森 (Jason)" : "露西亚 (Lucia)";
+        const char* charLabelEn = (ch == progress::kCharJason) ? "Jason" : "Lucia";
+        addChoice("目标主角 (切换角色)", "Target Protagonist", L(charLabelZh, charLabelEn),
+                  [](int) { g_st.progCharIdx = (g_st.progCharIdx == 0) ? 1 : 0; });
+
+        addAct("★ 一键健身四维全满 (100)", "★ Max All Fitness Stats (100)", [ch]() {
+            int full[4] = {100, 100, 100, 100};
+            for (int i = 0; i < 4; ++i) g_st.fitnessRanks[ch][i] = 100;
+            std::string err = progress::setAllFitnessRanks(ch, full, g_st.zh);
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("已将该主角健身四维属性设为 100", "All 4 fitness ranks set to 100"));
+        });
+
+        static const char* kAttrZh[4] = {
+            "健身 — 生命体质 (按Enter生效)",
+            "健身 — 心肺体力 (按Enter生效)",
+            "健身 — 力量近战 (按Enter生效)",
+            "健身 — 专注能力 (按Enter生效)"
+        };
+        static const char* kAttrEn[4] = {
+            "Fitness: Health (Enter to Apply)",
+            "Fitness: Stamina (Enter to Apply)",
+            "Fitness: Strength (Enter to Apply)",
+            "Fitness: Focus (Enter to Apply)"
+        };
+        for (int a = 0; a < 4; ++a) {
+            int val = g_st.fitnessRanks[ch][a];
+            addChoice(kAttrZh[a], kAttrEn[a], std::to_string(val),
+                      [ch, a](int dir) {
+                          g_st.fitnessRanks[ch][a] = std::clamp(g_st.fitnessRanks[ch][a] + dir * 10, 0, 100);
+                      },
+                      [ch, a]() {
+                          std::string err = progress::setFitnessRank(ch, a, g_st.fitnessRanks[ch][a], g_st.zh);
+                          if (!err.empty()) overlay::toast(err);
+                          else overlay::toast(std::string(L("健身属性已更新为: ", "Fitness rank updated: ")) +
+                                              std::to_string(g_st.fitnessRanks[ch][a]));
+                      });
+        }
+        addAct("应用以上四项健身属性", "Apply All 4 Fitness Ranks", [ch]() {
+            std::string err = progress::setAllFitnessRanks(ch, g_st.fitnessRanks[ch], g_st.zh);
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("已同步全部健身属性", "All 4 fitness ranks applied"));
+        });
+
+        static const char* kCrimZh[4] = {"Lv.0 专业冷静", "Lv.1 老练冷酷", "Lv.2 暴力凶残", "Lv.3 疯批极恶"};
+        static const char* kCrimEn[4] = {"Lv.0 Professional", "Lv.1 Hardened", "Lv.2 Violent", "Lv.3 Psycho"};
+        {
+            int curLv = progress::getCriminalProfileLevel(ch);
+            std::string curStr = (curLv >= 0 && curLv <= 3) ? L(kCrimZh[curLv], kCrimEn[curLv]) : L("未读取", "N/A");
+            addInfo("当前犯罪侧写等级", "Current Criminal Profile", curStr);
+        }
+        {
+            int t = std::clamp(g_st.crimTarget[ch], 0, 3);
+            addChoice("修改犯罪侧写 (按Enter应用)", "Set Criminal Profile (Enter)", L(kCrimZh[t], kCrimEn[t]),
+                      [ch](int dir) { g_st.crimTarget[ch] = (g_st.crimTarget[ch] + dir + 4) % 4; },
+                      [ch]() {
+                          std::string err = progress::setCriminalProfileLevel(ch, g_st.crimTarget[ch], g_st.zh);
+                          if (!err.empty()) overlay::toast(err);
+                          else overlay::toast(L("正在切换犯罪侧写等级...", "Updating criminal profile..."));
+                      });
+        }
+
+        {
+            float curRel = progress::getRelationshipPoints();
+            char rbuf[32];
+            if (curRel >= 0.0f) snprintf(rbuf, sizeof(rbuf), "%.0f / 100", curRel);
+            else snprintf(rbuf, sizeof(rbuf), "%s", L("未读取", "N/A"));
+            addInfo("当前伴侣亲密度", "Current Relationship", rbuf);
+        }
+        addChoice("修改亲密度点数 (按Enter应用)", "Set Relationship (Enter)", std::to_string(g_st.relTarget),
+                  [](int dir) { g_st.relTarget = std::clamp(g_st.relTarget + dir * 5, 0, 100); },
+                  []() {
+                      std::string err = progress::setRelationshipPoints(g_st.relTarget, g_st.zh);
+                      if (!err.empty()) overlay::toast(err);
+                      else overlay::toast(std::string(L("正在同步亲密度: ", "Syncing relationship: ")) +
+                                          std::to_string(g_st.relTarget));
+                  });
+        addAct("★ 一键满亲密度 (100 / 最高等级)", "★ Max Relationship (100)", []() {
+            g_st.relTarget = 100;
+            std::string err = progress::setRelationshipPoints(100, g_st.zh);
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("正在将亲密度设为满级 100...", "Setting relationship to 100..."));
+        });
     } else if (page == Page::Weapons) {
+        addSub("★ 刷出武器 (106款全武器库)", "★ Spawn Weapon (106 Catalog)", Page::SpawnWeapCats);
+        addAct("★ 一键刷出特种作战满配武器", "★ Give Spec-Ops Tactical Loadout", []() {
+            static constexpr struct { uint32_t hash; uint32_t ammo; const char* zh; const char* en; } kLoadout[] = {
+                {0x5875B5DCu, 250, "克洛泽 K17 战术手枪",   "Klose K17"},
+                {0x9B877501u, 400, "沃姆费尔 VF5 冲锋枪",   "Vom Feuer VF5"},
+                {0x298D4E30u, 450, "公爵 556 战术突击步枪", "Duke 556"},
+                {0x62315124u, 120, "科兹洛夫 KVGA-12 连喷", "Kozlov KVGA-12"},
+                {0xF6F083A9u, 100, "费尔维尤 FF-50 反器材狙","Fairview FF-50"},
+                {0x1FEF3CBDu,  20, "豪纳斯 H-AT 火箭筒",    "Hauners H-AT"},
+                {0xC24E18BFu,  25, "破片手雷",              "Frag Grenade"},
+                {0x4969611Cu,   1, "军用战术匕首",          "Combat Knife"},
+            };
+            std::string err;
+            for (const auto& w : kLoadout) {
+                err = progress::requestWeapon(w.hash, w.ammo, L(w.zh, w.en), false, g_st.zh);
+                if (!err.empty()) break;
+            }
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("正在依次刷出 8 件特种作战武器...", "Spawning 8 Spec-Ops tactical weapons..."));
+        });
+        addAct("补满当前武器弹药", "Refill Current Weapon Ammo", []() {
+            std::string err = progress::refillCurrentWeaponAmmo(g_st.zh);
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("当前武器弹药已补满", "Current weapon ammo refilled"));
+        });
         addTog("无限弹夹 (免换弹)", "Infinite Ammo Clip", g_st.infAmmo, [](bool on) {
             Ped p = N::PLAYER_PED_ID();
             if (p.valid()) N::SET_PED_INFINITE_AMMO_CLIP(p, on ? TRUE : FALSE);
@@ -759,6 +885,27 @@ std::vector<MenuItem> buildItems(Page page) {
             if (p.valid()) N::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
             overlay::toast(L("已重置玩家动作", "Ped tasks cleared"));
         });
+    } else if (page == Page::SpawnWeapCats) {
+        for (int i = 0; i < kWeaponCategoryCount; ++i) {
+            const auto& cat = kWeaponCategories[i];
+            std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(cat.count) + ")";
+            items.push_back({label, ">", ItemKind::Submenu, false, [i]() {
+                g_weapCatIdx = i;
+                openPage(Page::SpawnWeapList);
+            }, nullptr});
+        }
+    } else if (page == Page::SpawnWeapList) {
+        const auto& cat = kWeaponCategories[g_weapCatIdx];
+        for (int i = 0; i < cat.count; ++i) {
+            const auto& w = cat.weapons[i];
+            std::string displayName = L(w.zh, w.en);
+            bool owned = progress::ownsWeapon(w.hash);
+            std::string badge = owned ? L("已持有/装备", "Owned") : L("刷出", "Spawn");
+            items.push_back({displayName, badge, ItemKind::Action, false, [w, displayName]() {
+                std::string err = progress::requestWeapon(w.hash, w.defaultAmmo, displayName, true, g_st.zh);
+                if (!err.empty()) overlay::toast(err);
+            }, nullptr});
+        }
     } else if (page == Page::Vehicle) {
         addSub("刷出载具 (273款)", "Spawn Vehicle (273)", Page::SpawnVehCats);
         addTog("刷出后自动上车", "Warp Into Spawned Vehicle", g_st.warpIntoVeh);
@@ -892,7 +1039,7 @@ std::vector<MenuItem> buildItems(Page page) {
                 openPage(Page::OutfitPresets);
             }, nullptr});
         }
-        addSub("单件警用与战术装备 (24件)", "Single Gear Pieces (24)", Page::OutfitPieces);
+        addSub("单件警用与军旅装备 (32件)", "Single Gear Pieces (32)", Page::OutfitPieces);
         addSub("脱下部位 / 清空服装", "Remove Clothing Slots", Page::OutfitRemove);
         addInfo("原穿搭备份", "Saved Look Backup",
                 spawn::hasSavedLook() ? L("已备份", "Saved") : L("换装时自动备份", "Auto on first wear"));
@@ -1131,6 +1278,8 @@ void handleMenuInput(const std::vector<MenuItem>& items) {
     }
     if (back) {
         if (g_page == Page::Landmarks) openPage(Page::Teleport);
+        else if (g_page == Page::SpawnWeapList) openPage(Page::SpawnWeapCats);
+        else if (g_page == Page::SpawnWeapCats) openPage(Page::Weapons);
         else if (g_page == Page::SpawnVehList) openPage(Page::SpawnVehCats);
         else if (g_page == Page::SpawnVehCats) openPage(Page::Main);
         else if (g_page == Page::OutfitPresets || g_page == Page::OutfitPieces || g_page == Page::OutfitRemove) openPage(Page::OutfitCats);
@@ -1240,6 +1389,7 @@ void onTick() {
 
     tickContinuousFeatures();
     spawn::tick(g_st.vehGod);
+    progress::tick();
     auto items = buildItems(g_page);
     handleMenuInput(items);
     core::setInputBlocked(g_menuOpen);

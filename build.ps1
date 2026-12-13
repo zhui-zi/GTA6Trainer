@@ -26,6 +26,7 @@ $mhFiles = @(
 $cppFiles = @(
     "src\core.cpp",
     "src\cash.cpp",
+    "src\progress.cpp",
     "src\spawn.cpp",
     "src\overlay.cpp",
     "src\trainer.cpp",

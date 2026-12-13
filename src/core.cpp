@@ -1,5 +1,6 @@
 #include "core.h"
 #include "cash.h"
+#include "progress.h"
 #include "spawn.h"
 #include "natives.h"
 #include "overlay.h"
@@ -79,19 +80,32 @@ WORD g_padPrev      = 0;
 
 std::atomic<bool>      g_inputBlocked{false};
 std::atomic<ULONGLONG> g_inputBlockAt{0};
+std::atomic<ULONGLONG> g_unblockGraceUntil{0};
 std::atomic<uint32_t>  g_sdlPadBits{0};
 std::atomic<ULONGLONG> g_sdlPadAt{0};
 
 using GetAsyncKeyStateFn = SHORT(WINAPI*)(int);
 using GetKeyStateFn      = SHORT(WINAPI*)(int);
+using GetKeyboardStateFn = BOOL(WINAPI*)(PBYTE);
+using PeekMessageWFn     = BOOL(WINAPI*)(LPMSG, HWND, UINT, UINT, UINT);
+using PeekMessageAFn     = BOOL(WINAPI*)(LPMSG, HWND, UINT, UINT, UINT);
 using XInputGetStateFn   = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 using SdlGetBtnFn        = bool(*)(void*, int);
+using SdlGetKbStateFn    = const bool*(*)(int*);
+using SdlPollEventFn     = bool(*)(void*);
 
 GetAsyncKeyStateFn g_origGetAsyncKeyState = GetAsyncKeyState;
 GetKeyStateFn      g_origGetKeyState      = GetKeyState;
+GetKeyboardStateFn g_origGetKeyboardState = nullptr;
+PeekMessageWFn     g_origPeekMessageW     = nullptr;
+PeekMessageAFn     g_origPeekMessageA     = nullptr;
 XInputGetStateFn   g_origXInputGetState   = nullptr;
+XInputGetStateFn   g_origXInputGetStateEx = nullptr;
 SdlGetBtnFn        g_origSdlGetBtn        = nullptr;
+SdlGetKbStateFn    g_origSdlGetKbState    = nullptr;
+SdlPollEventFn     g_origSdlPollEvent     = nullptr;
 bool               g_sdlHooked            = false;
+bool               g_zeroSdlKeys[512]     = {};
 
 constexpr WORD kPadNavMask =
     XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN |
@@ -99,9 +113,12 @@ constexpr WORD kPadNavMask =
     XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B;
 
 bool isInputBlockedNow() {
-    if (!g_inputBlocked.load(std::memory_order_relaxed)) return false;
-    ULONGLONG at = g_inputBlockAt.load(std::memory_order_relaxed);
-    return (GetTickCount64() - at) < 500;
+    ULONGLONG now = GetTickCount64();
+    if (g_inputBlocked.load(std::memory_order_relaxed)) {
+        ULONGLONG at = g_inputBlockAt.load(std::memory_order_relaxed);
+        if ((now - at) < 500) return true;
+    }
+    return now < g_unblockGraceUntil.load(std::memory_order_relaxed);
 }
 
 bool isMenuKey(int vk) {
@@ -122,12 +139,57 @@ SHORT WINAPI hkGetAsyncKeyState(int vk) {
 }
 
 SHORT WINAPI hkGetKeyState(int vk) {
-    if (isInputBlockedNow() && isMenuKey(vk)) return 0;
+    if (isInputBlockedNow()) return 0;
     return g_origGetKeyState(vk);
+}
+
+BOOL WINAPI hkGetKeyboardState(PBYTE lpKeyState) {
+    BOOL ok = g_origGetKeyboardState(lpKeyState);
+    if (ok && lpKeyState && isInputBlockedNow()) {
+        memset(lpKeyState, 0, 256);
+    }
+    return ok;
+}
+
+bool shouldSwallowWinMsg(const MSG* msg, UINT wRemoveMsg) {
+    if (!msg || !(wRemoveMsg & PM_REMOVE) || !isInputBlockedNow()) return false;
+    if (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) {
+        return isMenuKey(static_cast<int>(msg->wParam));
+    }
+    if (msg->message == WM_CHAR) {
+        return true;
+    }
+    return false;
+}
+
+BOOL WINAPI hkPeekMessageW(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax, UINT wRemoveMsg) {
+    for (int guard = 0; guard < 32; ++guard) {
+        BOOL r = g_origPeekMessageW(lpMsg, hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg);
+        if (!r) return FALSE;
+        if (!shouldSwallowWinMsg(lpMsg, wRemoveMsg)) return TRUE;
+    }
+    return FALSE;
+}
+
+BOOL WINAPI hkPeekMessageA(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax, UINT wRemoveMsg) {
+    for (int guard = 0; guard < 32; ++guard) {
+        BOOL r = g_origPeekMessageA(lpMsg, hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg);
+        if (!r) return FALSE;
+        if (!shouldSwallowWinMsg(lpMsg, wRemoveMsg)) return TRUE;
+    }
+    return FALSE;
 }
 
 DWORD WINAPI hkXInputGetState(DWORD idx, XINPUT_STATE* st) {
     DWORD r = g_origXInputGetState(idx, st);
+    if (r == ERROR_SUCCESS && st && isInputBlockedNow()) {
+        st->Gamepad.wButtons &= ~kPadNavMask;
+    }
+    return r;
+}
+
+DWORD WINAPI hkXInputGetStateEx(DWORD idx, XINPUT_STATE* st) {
+    DWORD r = g_origXInputGetStateEx(idx, st);
     if (r == ERROR_SUCCESS && st && isInputBlockedNow()) {
         st->Gamepad.wButtons &= ~kPadNavMask;
     }
@@ -147,6 +209,39 @@ bool hkSdlGetGamepadButton(void* pad, int btn) {
         if (btn == 0 || btn == 1 || (btn >= 11 && btn <= 14)) return false;
     }
     return down;
+}
+
+const bool* hkSdlGetKeyboardState(int* numkeys) {
+    const bool* real = g_origSdlGetKbState(numkeys);
+    if (isInputBlockedNow()) {
+        if (numkeys && *numkeys > 512) *numkeys = 512;
+        return g_zeroSdlKeys;
+    }
+    return real;
+}
+
+bool hkSdlPollEvent(void* ev) {
+    for (int guard = 0; guard < 64; ++guard) {
+        bool has = g_origSdlPollEvent(ev);
+        if (!has || !ev) return has;
+        if (!isInputBlockedNow()) return true;
+
+        uint32_t type = 0;
+        memcpy(&type, ev, sizeof(type));
+        // SDL3: 0x300=KEY_DOWN, 0x302=TEXT_EDITING, 0x303=TEXT_INPUT
+        if (type == 0x300u || type == 0x302u || type == 0x303u) {
+            continue;
+        }
+        // SDL3: 0x651=GAMEPAD_BUTTON_DOWN (button byte at offset 20)
+        if (type == 0x651u) {
+            uint8_t btn = reinterpret_cast<const uint8_t*>(ev)[20];
+            if (btn == 0 || btn == 1 || (btn >= 11 && btn <= 14)) {
+                continue;
+            }
+        }
+        return true;
+    }
+    return false;
 }
 
 LONG CALLBACK nativeVehHandler(PEXCEPTION_POINTERS info) {
@@ -364,19 +459,48 @@ void tryHookSdl3() {
     if (g_sdlHooked) return;
     HMODULE sdl = GetModuleHandleW(L"SDL3.dll");
     if (!sdl) return;
-    void* fn = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"));
-    if (!fn) return;
-    void* tramp = nullptr;
-    if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlGetGamepadButton), &tramp) == MH_OK) {
-        g_origSdlGetBtn = reinterpret_cast<SdlGetBtnFn>(tramp);
-        if (MH_EnableHook(fn) == MH_OK) {
-            g_sdlHooked = true;
-            log("Hooked SDL3.dll!SDL_GetGamepadButton");
-        } else {
-            g_origSdlGetBtn = nullptr;
-            MH_RemoveHook(fn);
+
+    bool any = false;
+    if (void* fn = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"))) {
+        void* tramp = nullptr;
+        if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlGetGamepadButton), &tramp) == MH_OK) {
+            g_origSdlGetBtn = reinterpret_cast<SdlGetBtnFn>(tramp);
+            if (MH_EnableHook(fn) == MH_OK) {
+                any = true;
+                log("Hooked SDL3.dll!SDL_GetGamepadButton");
+            } else {
+                g_origSdlGetBtn = nullptr;
+                MH_RemoveHook(fn);
+            }
         }
     }
+    if (void* fn = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetKeyboardState"))) {
+        void* tramp = nullptr;
+        if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlGetKeyboardState), &tramp) == MH_OK) {
+            g_origSdlGetKbState = reinterpret_cast<SdlGetKbStateFn>(tramp);
+            if (MH_EnableHook(fn) == MH_OK) {
+                any = true;
+                log("Hooked SDL3.dll!SDL_GetKeyboardState");
+            } else {
+                g_origSdlGetKbState = nullptr;
+                MH_RemoveHook(fn);
+            }
+        }
+    }
+    if (void* fn = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_PollEvent"))) {
+        void* tramp = nullptr;
+        if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlPollEvent), &tramp) == MH_OK) {
+            g_origSdlPollEvent = reinterpret_cast<SdlPollEventFn>(tramp);
+            if (MH_EnableHook(fn) == MH_OK) {
+                any = true;
+                log("Hooked SDL3.dll!SDL_PollEvent");
+            } else {
+                g_origSdlPollEvent = nullptr;
+                MH_RemoveHook(fn);
+            }
+        }
+    }
+    if (any) g_sdlHooked = true;
 }
 
 void initInputHooks() {
@@ -398,6 +522,30 @@ void initInputHooks() {
                 else g_origGetKeyState = GetKeyState;
             }
         }
+        if (void* fn = reinterpret_cast<void*>(GetProcAddress(user32, "GetKeyboardState"))) {
+            void* tramp = nullptr;
+            if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkGetKeyboardState), &tramp) == MH_OK) {
+                g_origGetKeyboardState = reinterpret_cast<GetKeyboardStateFn>(tramp);
+                if (MH_EnableHook(fn) == MH_OK) log("Hooked user32!GetKeyboardState");
+                else { g_origGetKeyboardState = nullptr; MH_RemoveHook(fn); }
+            }
+        }
+        if (void* fn = reinterpret_cast<void*>(GetProcAddress(user32, "PeekMessageW"))) {
+            void* tramp = nullptr;
+            if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkPeekMessageW), &tramp) == MH_OK) {
+                g_origPeekMessageW = reinterpret_cast<PeekMessageWFn>(tramp);
+                if (MH_EnableHook(fn) == MH_OK) log("Hooked user32!PeekMessageW");
+                else { g_origPeekMessageW = nullptr; MH_RemoveHook(fn); }
+            }
+        }
+        if (void* fn = reinterpret_cast<void*>(GetProcAddress(user32, "PeekMessageA"))) {
+            void* tramp = nullptr;
+            if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkPeekMessageA), &tramp) == MH_OK) {
+                g_origPeekMessageA = reinterpret_cast<PeekMessageAFn>(tramp);
+                if (MH_EnableHook(fn) == MH_OK) log("Hooked user32!PeekMessageA");
+                else { g_origPeekMessageA = nullptr; MH_RemoveHook(fn); }
+            }
+        }
     }
 
     HMODULE xmod = GetModuleHandleW(L"xinput1_4.dll");
@@ -412,6 +560,15 @@ void initInputHooks() {
                 else g_origXInputGetState = reinterpret_cast<XInputGetStateFn>(fn);
             } else {
                 g_origXInputGetState = reinterpret_cast<XInputGetStateFn>(fn);
+            }
+        }
+        // Ordinal 100 = XInputGetStateEx in xinput1_4.dll
+        if (void* fn = reinterpret_cast<void*>(GetProcAddress(xmod, MAKEINTRESOURCEA(100)))) {
+            void* tramp = nullptr;
+            if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkXInputGetStateEx), &tramp) == MH_OK) {
+                g_origXInputGetStateEx = reinterpret_cast<XInputGetStateFn>(tramp);
+                if (MH_EnableHook(fn) == MH_OK) log("Hooked XInputGetStateEx");
+                else { g_origXInputGetStateEx = nullptr; MH_RemoveHook(fn); }
             }
         }
     }
@@ -481,6 +638,7 @@ DWORD WINAPI initThread(LPVOID) {
     log("Scanned %zu native handlers", n);
     cash::init(g_base);
     spawn::init(g_base);
+    progress::init(g_base);
 
     auto itPed   = g_natives.find(kPlayerPedId);
     auto itFrame = g_natives.find(kGetFrameCount);
@@ -620,8 +778,15 @@ bool keyPressed(int vk) { return vk > 0 && vk < 256 && g_keyCur[vk] && !g_keyPre
 bool padDown(WORD mask) { return (g_padCur & mask) == mask; }
 bool padPressed(WORD mask) { return (g_padCur & mask) == mask && (g_padPrev & mask) != mask; }
 void setInputBlocked(bool blocked) {
-    g_inputBlocked.store(blocked, std::memory_order_relaxed);
-    if (blocked) g_inputBlockAt.store(GetTickCount64(), std::memory_order_relaxed);
+    bool prev = g_inputBlocked.exchange(blocked, std::memory_order_relaxed);
+    ULONGLONG now = GetTickCount64();
+    if (blocked) {
+        g_inputBlockAt.store(now, std::memory_order_relaxed);
+    } else if (prev) {
+        // Keep blocking for 220ms after closing the menu so the close key (Esc/Backspace/B/F5)
+        // never leaks into the game while still physically held down.
+        g_unblockGraceUntil.store(now + 220, std::memory_order_relaxed);
+    }
 }
 
 void start(HMODULE) {
