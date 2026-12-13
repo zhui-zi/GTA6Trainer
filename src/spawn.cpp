@@ -439,6 +439,7 @@ std::string submitVehicleCreate(uint64_t modelKey, uint32_t popSet, uint32_t pop
                                 const std::string& label, VehKind kind,
                                 bool warpInto, bool replaceLast, bool vehGod, bool isPolice) {
     if (!isAvailable()) return "Spawner patterns not ready";
+    if (!g_pendingVehs.empty()) return "Previous vehicle spawn still in progress";
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return "Player ped not ready";
 
@@ -716,6 +717,7 @@ void tick(bool vehGod) {
             }
             it = g_pendingVehs.erase(it);
         } else if (it->frames >= kMaxFrames) {
+            callUnpin(it->holder);
             core::log("spawn: vehicle '%s' timed out after %d frames", it->label.c_str(), kMaxFrames);
             overlay::toast("刷出超时: " + it->label);
             it = g_pendingVehs.erase(it);
@@ -789,6 +791,7 @@ void tick(bool vehGod) {
                 overlay::toast(std::string(g_pendingLook.zh ? "穿戴失败: " : "Apply failed: ") + g_pendingLook.label);
             }
         } else if (g_pendingLook.frames >= kMaxFrames) {
+            callUnpin(g_pendingLook.holder);
             N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
             g_pendingLook.phase = LookPhase::Idle;
             overlay::toast(std::string(g_pendingLook.zh ? "服装加载超时: " : "Outfit load timed out: ") + g_pendingLook.label);
@@ -805,6 +808,7 @@ void tick(bool vehGod) {
             overlay::toast(std::string(g_pendingLook.zh ? "已换装: " : "Equipped: ") + g_pendingLook.label);
             g_pendingLook.phase = LookPhase::Idle;
         } else if (g_pendingLook.frames >= kMaxFrames) {
+            callUnpin(g_pendingLook.holder);
             N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
             g_pendingLook.phase = LookPhase::Idle;
             overlay::toast(std::string(g_pendingLook.zh ? "穿戴超时: " : "Outfit apply timed out: ") + g_pendingLook.label);

@@ -1162,18 +1162,9 @@ std::vector<MenuItem> buildItems(Page page) {
     return items;
 }
 
-void handleMenuInput(const std::vector<MenuItem>& items) {
-    // Toggle open/close: F5 or RB + D-Pad Left
-    bool toggleKey = core::keyPressed(VK_F5);
-    bool togglePad = core::padDown(XINPUT_GAMEPAD_RIGHT_SHOULDER) && core::padPressed(XINPUT_GAMEPAD_DPAD_LEFT);
-    if (toggleKey || togglePad) {
-        g_menuOpen = !g_menuOpen;
-        return;
-    }
-    if (!g_menuOpen) return;
-
+bool handleMenuInput(const std::vector<MenuItem>& items) {
     int count = static_cast<int>(items.size());
-    if (count == 0) return;
+    if (count == 0) return false;
     if (g_sel >= count) g_sel = count - 1;
     if (g_sel < 0) g_sel = 0;
 
@@ -1190,12 +1181,13 @@ void handleMenuInput(const std::vector<MenuItem>& items) {
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + kMaxVisibleRows) g_scroll = g_sel - kMaxVisibleRows + 1;
 
+    bool changed = false;
     const auto& cur = items[static_cast<size_t>(g_sel)];
-    if (left && cur.onStep)  cur.onStep(-1);
-    if (right && cur.onStep) cur.onStep(1);
+    if (left && cur.onStep)  { cur.onStep(-1); changed = true; }
+    if (right && cur.onStep) { cur.onStep(1);  changed = true; }
     if (enter && cur.onEnter) {
         cur.onEnter();
-        return;
+        return true;
     }
     if (back) {
         if (g_page == Page::Landmarks) openPage(Page::Teleport);
@@ -1207,7 +1199,9 @@ void handleMenuInput(const std::vector<MenuItem>& items) {
         else if (g_page == Page::OutfitCats) openPage(Page::Main);
         else if (g_page != Page::Main) openPage(Page::Main);
         else g_menuOpen = false;
+        return true;
     }
+    return changed;
 }
 
 void renderMenu(const std::vector<MenuItem>& items) {
@@ -1311,10 +1305,23 @@ void onTick() {
     tickContinuousFeatures();
     spawn::tick(g_st.vehGod);
     progress::tick();
+
+    bool toggleKey = core::keyPressed(VK_F5);
+    bool togglePad = core::padDown(XINPUT_GAMEPAD_RIGHT_SHOULDER) && core::padPressed(XINPUT_GAMEPAD_DPAD_LEFT);
+    if (toggleKey || togglePad) {
+        g_menuOpen = !g_menuOpen;
+    }
+
+    if (!g_menuOpen) {
+        core::setInputBlocked(false);
+        renderMenu({});
+        return;
+    }
+
     auto items = buildItems(g_page);
-    handleMenuInput(items);
+    bool changed = (!toggleKey && !togglePad) ? handleMenuInput(items) : false;
     core::setInputBlocked(g_menuOpen);
-    if (g_menuOpen) items = buildItems(g_page);
+    if (g_menuOpen && changed) items = buildItems(g_page);
     renderMenu(items);
 }
 
