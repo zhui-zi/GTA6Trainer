@@ -220,6 +220,16 @@ inline constexpr uint32_t kSetTigerRecon[] = {
     0xC906E1C8u,  // Lightweight Tactical Boots (Black)
 };
 
+inline constexpr uint32_t kSetSummerSpecOps[] = {
+    0xC0EAC5B3u,  // Short-Sleeve Camo T-Shirt (Leafy Camo)
+    0x03FC7FC1u,  // Body Armor (Earthy Green)
+    0x5028444Du,  // Shooting Glasses (Black & Smoky)
+    0x960AC1F8u,  // Tactical Over-Ear Headset
+    0x89174C8Cu,  // Tactical Gloves
+    0xF06DC5BFu,  // Ripstop Cargo Shorts (Deep Olive Camo)
+    0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
+};
+
 inline constexpr OutfitPreset kPresetCat0[] = {
     {"VCPD 修身巡警 (午夜蓝修身+墨镜+腰带)", "VCPD Slim Patrol Officer",  kSetPolice,          7},
     {"高速州警修身制服 (冰蓝衬衫+黑修身裤)", "Highway Trooper (Slim)",    kSetHighwayCop,      7},
@@ -240,6 +250,7 @@ inline constexpr OutfitPreset kPresetCat0[] = {
     {"丛林野战突击兵 (绿鸭迷彩夹克+奔尼帽)", "Jungle Field Assault",      kSetJungleAssault,   7},
     {"海军陆战队 (军装衬衫+绿数码迷彩+军靴)","Marine Digital Camo",       kSetMarineDigital,   7},
     {"虎纹特种侦察兵 (虎纹头套+战术背带)",   "Tiger Camo Recon",          kSetTigerRecon,      7},
+    {"特战迷彩短袖短裤 (迷彩T恤+战术墨镜)",  "Spec-Ops Camo Tee & Shorts",kSetSummerSpecOps,   7},
 };
 
 // ============================================================================
@@ -701,7 +712,7 @@ inline constexpr OutfitPreset kPresetCat5[] = {
 };
 
 inline constexpr OutfitPresetCategory kOutfitPresetCategories[] = {
-    {"执法、军旅与特种兵", "Police & Special Forces",  kPresetCat0, 19},
+    {"执法、军旅与特种兵", "Police & Special Forces",  kPresetCat0, 20},
     {"西装与大佬穿搭",     "Suits & Boss",             kPresetCat1, 11},
     {"罪城花衬衫与夜店",   "Vice Shirts & Nightclub",  kPresetCat2,  8},
     {"街头、潮酷与复古",   "Street & Americana",       kPresetCat3, 12},
@@ -709,7 +720,7 @@ inline constexpr OutfitPresetCategory kOutfitPresetCategories[] = {
     {"泳装、赤膊与个性",   "Swim, Shirtless & Fun",    kPresetCat5, 12},
 };
 inline constexpr int kOutfitPresetCategoryCount = 6;
-inline constexpr int kOutfitPresetTotalCount    = 70;
+inline constexpr int kOutfitPresetTotalCount    = 71;
 
 // ============================================================================
 // Single Gear Pieces (32 verified items — preserves current outfit)
@@ -738,6 +749,7 @@ inline constexpr GarmentPiece kSinglePieces[] = {
     {"防毒面具 (Gas Mask)",           "Gas Mask",                    0xC961C1DEu},
     {"全覆式黑色防毒呼吸面罩",        "Black Full Respirator",       0x0703D646u},
     {"曲棍球战术面具 (黑白)",         "Hockey Mask (Black & White)", 0x88C33563u},
+    {"黑色战术射击墨镜",              "Tactical Shooting Glasses",   0x5028444Du},
     {"金边飞行员墨镜",                "Gold Aviator Sunglasses",     0x30860462u},
     {"银色反光飞行员墨镜",            "Silver Mirrored Aviators",    0xF9F575BDu},
     {"灰黑色长袖战术上衣",              "Gray Tactical Long Sleeve",   0xE244EEE5u},
@@ -748,7 +760,7 @@ inline constexpr GarmentPiece kSinglePieces[] = {
     {"黑色轻便战术靴",                "Black Tactical Boots",        0xC906E1C8u},
     {"军用重型作战靴",                "Military Combat Boots",       0xE49462F2u},
 };
-inline constexpr int kSinglePieceCount = 32;
+inline constexpr int kSinglePieceCount = 33;
 
 inline constexpr ClothingSlot kRemovableSlots[] = {
     {"脱下帽子",         "Remove Hat",        0x9925C067u},

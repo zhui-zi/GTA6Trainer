@@ -622,7 +622,7 @@ std::string pageTitle(Page p) {
         case Page::Vehicle:       return L("载具选项", "Vehicle");
         case Page::SpawnVehCats:  return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
         case Page::SpawnVehList:  return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
-        case Page::OutfitCats:    return L("主角换装 — 70套穿搭与装备", "Protagonist Wardrobe (70 Sets)");
+        case Page::OutfitCats:    return L("主角换装 — 71套穿搭与装备", "Protagonist Wardrobe (71 Sets)");
         case Page::OutfitPresets: return L(kOutfitPresetCategories[g_outfitCatIdx].zh, kOutfitPresetCategories[g_outfitCatIdx].en);
         case Page::OutfitPieces:  return L("单件警用与军旅装备", "Single Gear Pieces");
         case Page::OutfitRemove:  return L("脱下部位 / 清空服装", "Remove Clothing Slots");
@@ -680,7 +680,7 @@ std::vector<MenuItem> buildItems(Page page) {
         addSub("载具选项",                 "Vehicle Options",           Page::Vehicle);
         addSub("刷出载具 (273款)",         "Spawn Vehicle (273)",       Page::SpawnVehCats);
         addSub("扮演警察 / 执勤模式",      "Police Duty Roleplay",      Page::PoliceDuty);
-        addSub("主角换装 (70套穿搭/装备)", "Protagonist Wardrobe (70)", Page::OutfitCats);
+        addSub("主角换装 (71套穿搭/装备)", "Protagonist Wardrobe (71)", Page::OutfitCats);
         addSub("传送功能",                 "Teleport",                  Page::Teleport);
         addSub("世界与时间",               "World & Time",              Page::World);
         addSub("系统与状态",               "Settings & Status",         Page::Settings);
@@ -1039,7 +1039,7 @@ std::vector<MenuItem> buildItems(Page page) {
                 openPage(Page::OutfitPresets);
             }, nullptr});
         }
-        addSub("单件警用与军旅装备 (32件)", "Single Gear Pieces (32)", Page::OutfitPieces);
+        addSub("单件警用与军旅装备 (33件)", "Single Gear Pieces (33)", Page::OutfitPieces);
         addSub("脱下部位 / 清空服装", "Remove Clothing Slots", Page::OutfitRemove);
         addInfo("原穿搭备份", "Saved Look Backup",
                 spawn::hasSavedLook() ? L("已备份", "Saved") : L("换装时自动备份", "Auto on first wear"));
