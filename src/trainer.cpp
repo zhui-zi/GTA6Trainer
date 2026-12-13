@@ -710,12 +710,13 @@ std::vector<MenuItem> buildItems(Page page) {
         const auto& cat = kVehCategories[g_vehCatIdx];
         for (int i = 0; i < cat.count; ++i) {
             const auto& m = cat.models[i];
-            items.push_back({m.name, "", ItemKind::Action, false, [m]() {
-                std::string err = spawn::requestVehicle(m.key, m.name, g_st.warpIntoVeh);
+            std::string displayName = L(m.zh, m.en);
+            items.push_back({displayName, m.id, ItemKind::Action, false, [m, displayName]() {
+                std::string err = spawn::requestVehicle(m.key, displayName, g_st.warpIntoVeh);
                 if (!err.empty()) {
                     overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
                 } else {
-                    overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + m.name);
+                    overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + displayName);
                 }
             }, nullptr});
         }
@@ -927,7 +928,8 @@ void renderMenu(const std::vector<MenuItem>& items) {
         }
 
         uint32_t textCol = selected ? 0xFFFFFFFF : (it.kind == ItemKind::Info ? 0x9AA6C8FF : 0xDCE4F7FF);
-        overlay::drawText(it.label, kX + 20.0f, ry, kW - 150.0f, kRowH, 14.0f, textCol, overlay::ALIGN_LEFT, selected);
+        float labelW = (it.kind == ItemKind::Action && it.value.empty()) ? (kW - 40.0f) : (kW - 165.0f);
+        overlay::drawText(it.label, kX + 20.0f, ry, labelW, kRowH, 14.0f, textCol, overlay::ALIGN_LEFT, selected);
 
         if (it.kind == ItemKind::Toggle) {
             uint32_t pillBg  = it.toggleState ? 0x00E5FF38 : 0xFFFFFF18;
@@ -938,8 +940,12 @@ void renderMenu(const std::vector<MenuItem>& items) {
             overlay::drawText("›", kX + kW - 42.0f, ry, 24.0f, kRowH, 18.0f, selected ? 0x00E5FFFF : 0x8A96B8FF, overlay::ALIGN_RIGHT, true);
         } else if (!it.value.empty()) {
             std::string val = (it.kind == ItemKind::Choice) ? ("‹ " + it.value + " ›") : it.value;
-            uint32_t vcol = (it.kind == ItemKind::Choice) ? (selected ? 0x00E5FFFF : 0xFF7EC8FF) : 0xA8B4D4FF;
-            overlay::drawText(val, kX + kW - 165.0f, ry, 147.0f, kRowH, 13.0f, vcol, overlay::ALIGN_RIGHT, selected);
+            uint32_t vcol = (it.kind == ItemKind::Choice) ? (selected ? 0x00E5FFFF : 0xFF7EC8FF)
+                          : (it.kind == ItemKind::Action) ? (selected ? 0xB8C4E0FF : 0x7A86A8FF)
+                                                          : 0xA8B4D4FF;
+            float valSize = (it.kind == ItemKind::Action) ? 11.5f : 13.0f;
+            bool valBold = selected && (it.kind != ItemKind::Action);
+            overlay::drawText(val, kX + kW - 140.0f, ry, 122.0f, kRowH, valSize, vcol, overlay::ALIGN_RIGHT, valBold);
         }
 
         ry += kRowH;
