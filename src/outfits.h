@@ -221,10 +221,10 @@ inline constexpr uint32_t kSetTigerRecon[] = {
 };
 
 inline constexpr uint32_t kSetSummerSpecOps[] = {
-    0xC0EAC5B3u,  // Short-Sleeve Camo T-Shirt (Leafy Camo)
+    0x5353CFD1u,  // Crew Neck T-Shirt (Dark Olive) — clean solid military tee
     0x03FC7FC1u,  // Body Armor (Earthy Green)
     0x5028444Du,  // Shooting Glasses (Black & Smoky)
-    0x960AC1F8u,  // Tactical Over-Ear Headset
+    0x3023C5CDu,  // Covert Inner Earpiece
     0x89174C8Cu,  // Tactical Gloves
     0xF06DC5BFu,  // Ripstop Cargo Shorts (Deep Olive Camo)
     0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
@@ -250,7 +250,7 @@ inline constexpr OutfitPreset kPresetCat0[] = {
     {"丛林野战突击兵 (绿鸭迷彩夹克+奔尼帽)", "Jungle Field Assault",      kSetJungleAssault,   7},
     {"海军陆战队 (军装衬衫+绿数码迷彩+军靴)","Marine Digital Camo",       kSetMarineDigital,   7},
     {"虎纹特种侦察兵 (虎纹头套+战术背带)",   "Tiger Camo Recon",          kSetTigerRecon,      7},
-    {"特战迷彩短袖短裤 (迷彩T恤+战术墨镜)",  "Spec-Ops Camo Tee & Shorts",kSetSummerSpecOps,   7},
+    {"特战迷彩短袖短裤 (军绿T恤+隐蔽耳麦)",  "Spec-Ops Olive Tee & Shorts",kSetSummerSpecOps,   7},
 };
 
 // ============================================================================
