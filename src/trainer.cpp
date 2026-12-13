@@ -438,7 +438,7 @@ void tickContinuousFeatures() {
         N::CLEAR_PLAYER_WANTED_LEVEL(p);
         --g_clearWantedTicks;
         if (g_clearWantedTicks == 0 && !g_st.neverWanted) {
-            N::SET_MAX_WANTED_LEVEL(5);
+            N::SET_MAX_WANTED_LEVEL(6);
         }
     }
 
@@ -662,7 +662,7 @@ std::vector<MenuItem> buildItems(Page page) {
         addAct("满血满状态", "Heal & Max Vitals", healPlayer);
         addTog("永不通缉", "Never Wanted", g_st.neverWanted, [](bool on) {
             Ped p = N::PLAYER_PED_ID();
-            N::SET_MAX_WANTED_LEVEL(on ? 0 : 5);
+            N::SET_MAX_WANTED_LEVEL(on ? 0 : 6);
             if (on && p.valid()) {
                 N::VI_RAISE_PLAYER_WANTED_LEVEL(p, 0);
                 N::CLEAR_PLAYER_WANTED_LEVEL(p);
@@ -675,10 +675,10 @@ std::vector<MenuItem> buildItems(Page page) {
         {
             Ped p = N::PLAYER_PED_ID();
             int curW = p.valid() ? N::GET_PLAYER_WANTED_LEVEL(p) : 0;
-            addChoice("通缉星级", "Wanted Level", std::to_string(curW) + " ★", [](int dir) {
+            addChoice("通缉星级 (0-6★)", "Wanted Level (0-6)", std::to_string(curW) + " ★", [](int dir) {
                 Ped pp = N::PLAYER_PED_ID();
                 if (!pp.valid()) return;
-                int w = std::clamp(N::GET_PLAYER_WANTED_LEVEL(pp) + dir, 0, 5);
+                int w = std::clamp(N::GET_PLAYER_WANTED_LEVEL(pp) + dir, 0, 6);
                 if (w == 0) {
                     clearWantedNow();
                 } else {
@@ -691,7 +691,7 @@ std::vector<MenuItem> buildItems(Page page) {
                     N::SET_DISABLE_PLAYER_WANTED_LEVEL(pp, FALSE);
                     N::SET_POLICE_IGNORE_PLAYER(pp, FALSE);
                     N::SET_EVERYONE_IGNORE_PLAYER(pp, FALSE);
-                    N::SET_MAX_WANTED_LEVEL(5);
+                    N::SET_MAX_WANTED_LEVEL(6);
                     N::VI_RAISE_PLAYER_WANTED_LEVEL(pp, w);
                 }
             });
