@@ -21,17 +21,27 @@ bool isAvailable();
 std::string requestVehicle(uint64_t modelKey, const std::string& label,
                            VehKind kind, bool warpInto, bool replaceLast, bool vehGod);
 
-// Starts an async ped spawn and switches the player into that ped (for outfits/uniforms).
-// Returns empty string if started, or an error description.
-std::string requestPedSwitch(uint64_t modelKey, const std::string& label, bool zh);
+// Applies one or more garment item hashes directly onto the current protagonist ped
+// via the game's Appearance Request pipeline (no ped model swap).
+// If cleanStart is true, starts from body-only capture (keeps face/hair/body, clears old clothes).
+std::string applyGarments(const uint32_t* items, int count, const std::string& label,
+                          bool cleanStart, bool zh);
 
-// Restores the player's parked original character.
-// Returns empty string on success, or an error description.
-std::string restoreOwnPed(bool zh);
+// Removes a single clothing slot (e.g. hats, masks, jackets) from the protagonist.
+std::string removeClothingSlot(uint32_t slotHash, const std::string& label, bool zh);
 
-bool isChangedPed();
+// Strips the protagonist down to body only (mode 0 capture), auto-saving original look first.
+std::string stripToBody(bool zh);
 
-// Polled once per game tick to finish pending async spawns and settle protection.
+// Manually saves the protagonist's current look for later restoration.
+std::string saveCurrentLook(bool zh);
+
+// Restores the saved look onto the protagonist.
+std::string restoreSavedLook(bool zh);
+
+bool hasSavedLook();
+
+// Polled once per game tick to finish pending async spawns and appearance requests.
 void tick(bool vehGod);
 
 }  // namespace spawn

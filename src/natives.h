@@ -147,4 +147,14 @@ inline void SET_ALL_RANDOM_PEDS_FLEE_THIS_FRAME(Entity p) { core::invoke<void>(0
 inline int INVENTORY_GET_INVENTORY_ID_FROM_PED(Entity p) { return core::invoke<int>(0x5C09919CEC2DCB5Dull, p); }
 inline int INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(int inv, Hash item, BOOL p2) { return core::invoke<int>(0x0368842118780FA2ull, inv, item, p2); }
 
+// Appearance / Protagonist Clothing (build 1.0.2.1 verified IDs)
+inline uint32_t CREATE_APPEARANCE_REQUEST() { return core::invoke<uint32_t>(0xF3C87E2F9F2FF6B1ull); }
+inline BOOL     CAPTURE_PED_LOOK_BODY(Entity p, uint32_t req) { return core::invoke<BOOL>(0xC4A66B60B1AB2291ull, p, req); }
+inline BOOL     CAPTURE_PED_LOOK_FULL(Entity p, uint32_t req) { return core::invoke<BOOL>(0xB50C7619AE6B8700ull, p, req); }
+inline uint32_t GET_GARMENT_VARIANT_FOR_PED(Entity p, uint32_t item) { return core::invoke<uint32_t>(0x8822848B713C385Eull, p, item); }
+inline BOOL     ADD_LOOK_ITEM(uint32_t req, uint64_t packedItemAndVariant) { return core::invoke<BOOL>(0x702229C7017811F7ull, req, packedItemAndVariant); }
+inline BOOL     REMOVE_LOOK_SLOT(uint32_t req, uint32_t slotHash) { return core::invoke<BOOL>(0xE046A2B252AF148Full, req, slotHash); }
+inline BOOL     SETTLE_LOOK_REQUEST(uint32_t req, uint64_t key, Entity p, int p3) { return core::invoke<BOOL>(0x445E49C55E96BD9Eull, req, key, p, p3); }
+inline void     RELEASE_APPEARANCE_REQUEST(uint32_t req) { core::invoke<void>(0x8D7FC24751107432ull, req); }
+
 }  // namespace N

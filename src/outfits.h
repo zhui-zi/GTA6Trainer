@@ -1,80 +1,542 @@
 #pragma once
 #include <cstdint>
 
-struct OutfitModel {
-    const char* id;
+struct OutfitPreset {
+    const char*     zh;
+    const char*     en;
+    const uint32_t* items;
+    int             count;
+};
+
+struct OutfitPresetCategory {
+    const char*         zh;
+    const char*         en;
+    const OutfitPreset* presets;
+    int                 count;
+};
+
+struct GarmentPiece {
     const char* zh;
     const char* en;
-    uint64_t    key;
+    uint32_t    hash;
 };
 
-struct OutfitCategory {
-    const char*        zh;
-    const char*        en;
-    const OutfitModel* models;
-    int                count;
+struct ClothingSlot {
+    const char* zh;
+    const char* en;
+    uint32_t    slotHash;
 };
 
-// 0. Police & SWAT (17)
-inline const OutfitModel kOutfitCat0[] = {
-    {"vcpd_m",     "罪恶都市巡警 (男)",     "VCPD Officer (Male)",      0x905A787467808668ull},
-    {"vcpd_f",     "罪恶都市巡警 (女)",     "VCPD Officer (Female)",    0xD7514B926F90F07Dull},
-    {"polbike_m",  "罪恶都市骑警 (男)",     "VCPD Bike Cop (Male)",     0xB16CFC6294DBBBDCull},
-    {"polbike_f",  "罪恶都市骑警 (女)",     "VCPD Bike Cop (Female)",   0xDFF477347FAC5072ull},
-    {"beachcop_m", "海滩巡逻警 (男)",       "Beach Police (Male)",      0x5E3EA50245DD7619ull},
-    {"beachcop_f", "海滩巡逻警 (女)",       "Beach Police (Female)",    0xF9F15F93B83EE75Dull},
-    {"aircop_m",   "机场警员 (男)",         "Airport Police (Male)",    0x0919D05FDCAF3819ull},
-    {"aircop_f",   "机场警员 (女)",         "Airport Police (Female)",  0x8D0AB576048238D2ull},
-    {"polheli_m",  "警用直升机飞行员",      "Police Heli Pilot",        0x7D2042290C6283EFull},
-    {"polboat_m",  "水上警察 (男)",         "Harbor Police (Male)",     0x2078E097D8983D22ull},
-    {"polboat_f",  "水上警察 (女)",         "Harbor Police (Female)",   0xBFD119ED676ED92Eull},
-    {"swat_heavy", "重装特警 (Armored SWAT)","Armored SWAT",            0xE30935864A8FDB5Aull},
-    {"swat_light", "轻装特警 (Light SWAT)", "Light Armored SWAT",       0xF3DE794C9BFD8990ull},
-    {"tac_heavy",  "重型战术特警",          "Heavy Tactical Police",    0xBAD2D44A1C5B52FBull},
-    {"tac_light",  "轻型战术特警",          "Light Tactical Police",    0x805B0BB8D215893Full},
-    {"dirtycop1",  "便衣黑警 1",            "Dirty Cop 1",              0xDFD6736EAE43BE37ull},
-    {"dirtycop2",  "便衣黑警 2",            "Dirty Cop 2",              0x1BEA588ACACF75ADull},
+// All clothing hashes below are verified male protagonist (Jason / mr1) garments
+// from GTA VI build 1.0.2.1 with valid in-game meshes.
+// Blazers/jackets are paired with sleeveless inner tanks to prevent sleeve clipping.
+
+// ============================================================================
+// Category 0: Law Enforcement & Tactical (9 sets)
+// ============================================================================
+inline constexpr uint32_t kSetPolice[] = {
+    0xC8D69F59u,  // Police Uniform Cap
+    0x03B49E0Fu,  // Police Duty Belt
+    0x3023C5CDu,  // Police Inner Earpiece
+    0x47B41AF7u,  // Muted Blue Long Sleeve Shirt
+    0xAEB810C7u,  // Slim Classic Cargos (Dark Blue)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
 };
 
-// 1. Military, Fire & EMS (11)
-inline const OutfitModel kOutfitCat1[] = {
-    {"cg_m",       "海岸警卫队 (男)",       "Coast Guard (Male)",       0x7C1609848CA49D85ull},
-    {"cg_f",       "海岸警卫队 (女)",       "Coast Guard (Female)",     0x12CD96FF8452592Aull},
-    {"cg_elite",   "精锐海岸警卫队 (重装)", "Elite Coast Guard Heavy",  0x9840711075AE2DD8ull},
-    {"navypilot",  "海军战斗机飞行员",      "Navy Pilot",               0x6CDD53B4F85A54FCull},
-    {"airpilot",   "民航机长制服",          "Airline Pilot",            0x4C7734F50820B5A9ull},
-    {"fire_m",     "消防员制服 (男)",       "Firefighter (Male)",       0x49CBEA11ECC603FCull},
-    {"fire_f",     "消防员制服 (女)",       "Firefighter (Female)",     0x186203F95F2451F4ull},
-    {"medic_m",    "急救医护人员 (男)",     "Medical Staff (Male)",     0x7462BBDCEB2B8C3Bull},
-    {"medic_f",    "急救医护人员 (女)",     "Medical Staff (Female)",   0x8EB4DCF5D5E5A2D4ull},
-    {"ranger_m",   "国家公园护林员 (男)",   "Park Ranger (Male)",       0xA5624D7F943BF2D0ull},
-    {"ranger_f",   "国家公园护林员 (女)",   "Park Ranger (Female)",     0x9B6F23983ACBEF8Aull},
+inline constexpr uint32_t kSetSwat[] = {
+    0x20FDC5FFu,  // Black Long Sleeve Shirt
+    0x5599FB5Bu,  // SWAT Torso Armor
+    0xF6343F87u,  // SWAT Arm Armor
+    0x89174C8Cu,  // Tactical Gloves
+    0x436606B6u,  // Kneepad Utility Cargos (Black Camo)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+    0x0703D646u,  // Full Black Respirator
 };
 
-// 2. Security, Prison & Suits (9)
-inline const OutfitModel kOutfitCat2[] = {
-    {"bodyguard",  "私人保镖西装",          "Private Bodyguard",        0x4C526F3BBA2D8444ull},
-    {"banksec",    "银行安保制服",          "Bank Security Guard",      0x7A0560E1931C1ECEull},
-    {"sec_f",      "高级女安保",            "High-End Security (F)",    0x1DB6838691F188B1ull},
-    {"pentsec",    "顶层豪宅安保",          "Penthouse Security",       0x0CF7D6E42B585A9Full},
-    {"mafia",      "意大利黑手党西装",      "Italian Mafia Suit",       0x60EF4825CE79BDFEull},
-    {"pguard_m",   "监狱狱警 (男)",         "Prison Guard (Male)",      0x0E08D3B4E1D1BD35ull},
-    {"pguard_f",   "监狱狱警 (女)",         "Prison Guard (Female)",    0x397ADC12AC14EEE3ull},
-    {"prisoner_m", "囚犯服 (男)",           "Prisoner (Male)",          0x90FA3D768D81E7A5ull},
-    {"prisoner_f", "囚犯服 (女)",           "Prisoner (Female)",        0x55AE3168ADD0C2F3ull},
+inline constexpr uint32_t kSetSoldier[] = {
+    0x2A8B7F69u,  // Black Long Sleeve Tactical Top
+    0x03FC7FC1u,  // Earthy Green Body Armor
+    0x54C397B0u,  // Military Duty Belt
+    0x960AC1F8u,  // Tactical Over-Ear Headset
+    0x89174C8Cu,  // Tactical Gloves
+    0x1915B216u,  // Kneepad Utility Cargos (Earthy Green Camo)
+    0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
 };
 
-// 3. Story Leads (2)
-inline const OutfitModel kOutfitCat3[] = {
-    {"lead_0", "主角 1 (杰森 / Jason)", "Lead 1 (Jason)", 0x6B13B6B43F959856ull},
-    {"lead_1", "主角 2 (露西娅 / Lucia)","Lead 2 (Lucia)", 0xFBF1DAE41545B75Dull},
+inline constexpr uint32_t kSetJungleSniper[] = {
+    0x594D7B7Au,  // ARM Boonie Hat (Earthy Green)
+    0x2A8B7F69u,  // Black Long Sleeve Tactical Top
+    0x03FC7FC1u,  // Earthy Green Body Armor
+    0x89174C8Cu,  // Tactical Gloves
+    0x278B48A0u,  // Hunting Cargos (Forest Camo)
+    0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
 };
 
-inline const OutfitCategory kOutfitCategories[] = {
-    {"警服与特警制服",       "Police & SWAT",         kOutfitCat0, 17},
-    {"军警、消防与急救",     "Military, Fire & EMS",  kOutfitCat1, 11},
-    {"安保、狱警与西装",     "Security & Prison",     kOutfitCat2,  9},
-    {"切换主角形象",         "Story Leads",           kOutfitCat3,  2},
+inline constexpr uint32_t kSetHeist[] = {
+    0x57CDBA0Eu,  // Black Pullover Hoodie
+    0x63EEBFA8u,  // Black Body Armor
+    0x88C33563u,  // Hockey Mask (Black & White)
+    0x89174C8Cu,  // Tactical Gloves
+    0x7DCFB6C3u,  // Slim Classic Cargos (Black Contrast Stitch)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
 };
-inline constexpr int kOutfitCategoryCount = 4;
-inline constexpr int kOutfitTotalCount    = 39;
+
+inline constexpr uint32_t kSetDetective[] = {
+    0xE84696DEu,  // Badges Jungle Field Jacket (Faded Olive)
+    0x840C8C50u,  // White Tank Top
+    0x03B49E0Fu,  // Police Duty Belt
+    0x30860462u,  // Gold Aviator Sunglasses
+    0x4F1FD997u,  // Slim Fit Jeans (Dark Faded Black)
+    0xD7B65029u,  // Black Leather Logger Boots
+};
+
+inline constexpr uint32_t kSetTacticalPlain[] = {
+    0x20FDC5FFu,  // Black Long Sleeve Shirt
+    0x63EEBFA8u,  // Black Body Armor
+    0x89174C8Cu,  // Tactical Gloves
+    0x3023C5CDu,  // Police Earpiece
+    0x7DCFB6C3u,  // Slim Classic Cargos (Black Contrast Stitch)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kSetArmyField[] = {
+    0x1BFC1CFFu,  // Retro Zipped Windbreaker (Taupe U.S. Army)
+    0xDD566590u,  // Black Tank Top
+    0x95440700u,  // Army Cap (Earthy Camo)
+    0x0D079399u,  // Large Pocket Cargos (Khaki Digital Camo)
+    0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
+};
+
+inline constexpr uint32_t kSetBodyguard[] = {
+    0xBC75E802u,  // Slim Fit Long Sleeve Shirt (Black)
+    0x63EEBFA8u,  // Black Body Armor
+    0x67BE753Au,  // Shield Aviators (Black & Black)
+    0x3023C5CDu,  // Inner Earpiece
+    0x7F78BCDDu,  // Slim Stretch Chinos (Black)
+    0x91E08F75u,  // Old Leather Work Boots (Distressed Black)
+};
+
+inline constexpr OutfitPreset kPresetCat0[] = {
+    {"警服套装 (大檐警帽+腰带+深蓝裤)",    "VCPD Police Uniform",       kSetPolice,        6},
+    {"SWAT 重装特警 (护甲+护臂+护膝裤)",   "SWAT Heavy Tactical",       kSetSwat,          7},
+    {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)", "Military Tactical Soldier", kSetSoldier,       7},
+    {"丛林侦察狙击手 (奔尼帽+林地迷彩)",   "Jungle Recon Sniper",       kSetJungleSniper,  6},
+    {"劫匪蒙面套装 (曲棍球面具+防弹衣)",   "Heist Masked Robber",       kSetHeist,         6},
+    {"便衣侦探套装 (野战夹克+警用腰带)",   "Undercover Detective",      kSetDetective,     6},
+    {"特勤防弹便衣 (黑防弹衣+黑战术裤)",   "Plainclothes Tactical",     kSetTacticalPlain, 6},
+    {"军旅野战风衣 (迷彩军帽+卡其迷彩裤)", "Army Field Windbreaker",    kSetArmyField,     5},
+    {"黑衣武装保镖 (黑防弹衣+全黑护目镜)", "Armored Black Bodyguard",   kSetBodyguard,     6},
+};
+
+// ============================================================================
+// Category 1: Suits & Vice City Boss (11 sets — sleeveless inner for zero clip)
+// ============================================================================
+inline constexpr uint32_t kSetViceBoss[] = {
+    0xAC0C448Au,  // Single Breasted Blazer (Pale Blue Linen)
+    0x840C8C50u,  // White Tank Top
+    0x553B6450u,  // Loose Linen Pants (Ivory)
+    0xFAB4EC5Au,  // Penny Loafers (Warm Brown Leather)
+    0xF9F575BDu,  // Silver Mirrored Aviators
+};
+
+inline constexpr uint32_t kSetOysterWhite[] = {
+    0x4E5807F7u,  // Single Breasted Blazer (Oyster Satin)
+    0x840C8C50u,  // White Tank Top
+    0x84EE7E8Bu,  // Drawstring Chinos (White Linen)
+    0x11EB277Eu,  // Horsebit Loafers (Black Leather & Gold)
+    0x30860462u,  // Gold Aviator Sunglasses
+};
+
+inline constexpr uint32_t kSetAgentSuit[] = {
+    0x9519B992u,  // Fitted Suit Jacket (Black)
+    0x840C8C50u,  // White Tank Top
+    0x2BDB9191u,  // Loose Linen Pants (Black)
+    0xF2180BBEu,  // Wingtip Brogues (Black Patent Leather)
+    0x30860462u,  // Gold Aviator Sunglasses
+    0x3023C5CDu,  // Secret Service Earpiece
+};
+
+inline constexpr uint32_t kSetGoldJacquard[] = {
+    0xB718D853u,  // Single Breasted Blazer (Black & Gold Jacquard)
+    0xDD566590u,  // Black Tank Top
+    0x2BDB9191u,  // Loose Linen Pants (Black)
+    0x11EB277Eu,  // Horsebit Loafers (Black Leather & Gold)
+    0x30860462u,  // Gold Aviator Sunglasses
+};
+
+inline constexpr uint32_t kSetNavyVelvet[] = {
+    0x5C60A408u,  // Single Breasted Blazer (Navy Velvet)
+    0x840C8C50u,  // White Tank Top
+    0x477948CCu,  // Loose Linen Pants (Midnight Blue)
+    0x115CF667u,  // Horsebit Loafers (Black Leather & Silver)
+    0xF9F575BDu,  // Silver Mirrored Aviators
+};
+
+inline constexpr uint32_t kSetPinstripe[] = {
+    0x822F6E81u,  // Single Breasted Blazer (Black Pinstripe)
+    0x840C8C50u,  // White Tank Top
+    0x2BDB9191u,  // Loose Linen Pants (Black)
+    0xC6928412u,  // Penny Loafers (Black Leather)
+    0x30860462u,  // Gold Aviator Sunglasses
+};
+
+inline constexpr uint32_t kSetSnakeskinBoss[] = {
+    0x698FBD46u,  // Single Breasted Blazer (Anthracite Snakeskin)
+    0xDD566590u,  // Black Tank Top
+    0x7F78BCDDu,  // Slim Stretch Chinos (Black)
+    0xBA5B341Fu,  // Crocodile Work Boots (Chestnut)
+    0x67BE753Au,  // Shield Aviators (Black & Black)
+};
+
+inline constexpr uint32_t kSetGentlemanBrown[] = {
+    0xB9DC5EFAu,  // Single Breasted Blazer (Cream & Brown Pinstripe)
+    0x840C8C50u,  // White Tank Top
+    0xC6D127E8u,  // Loose Linen Pants (Cream & Brown Pinstripe)
+    0xD7E126AFu,  // Penny Loafers (Brown Leather)
+    0xE6F27FC5u,  // Double Bar Aviators (Gold & Brown)
+};
+
+inline constexpr uint32_t kSetOliveBlazer[] = {
+    0x4C22A5E7u,  // Single Breasted Blazer (Olive)
+    0x840C8C50u,  // White Tank Top
+    0x3F303C49u,  // Slim Stretch Chinos (Taupe)
+    0xE662B919u,  // Wingtip Brogues (Walnut Leather)
+    0x7386601Bu,  // Classic Aviators (Silver & Smoky)
+};
+
+inline constexpr uint32_t kSetWalnutBlazer[] = {
+    0xC7F57A0Cu,  // Single Breasted Blazer (Walnut)
+    0xDD566590u,  // Black Tank Top
+    0xECDC9233u,  // Slim Stretch Chinos (Ivory)
+    0x9C923016u,  // Horsebit Loafers (Brown Leather & Gold)
+    0x8DEC4195u,  // Shield Aviators (Tortoiseshell & Brown)
+};
+
+inline constexpr uint32_t kSetPlumClub[] = {
+    0xC3EF7320u,  // Single Breasted Blazer (Plum Jacquard)
+    0xDD566590u,  // Black Tank Top
+    0x2BDB9191u,  // Loose Linen Pants (Black)
+    0x210438F8u,  // Horsebit Loafers (Black Suede)
+};
+
+inline constexpr OutfitPreset kPresetCat1[] = {
+    {"迈阿密大佬西装 (浅蓝亚麻+米白裤)",   "Vice City Pastel Blazer",   kSetViceBoss,       5},
+    {"珍珠白丝缎礼服 (白西装+白亚麻裤)",   "Oyster White Satin Suit",   kSetOysterWhite,    5},
+    {"黑西装特工套装 (修身黑西装+墨镜)",   "Black Suit Agent",          kSetAgentSuit,      6},
+    {"黑金提花奢华西装 (黑金礼服+乐福鞋)", "Black & Gold Jacquard",     kSetGoldJacquard,   5},
+    {"午夜蓝丝绒西装 (藏蓝丝绒+银墨镜)",   "Navy Velvet Evening Suit",  kSetNavyVelvet,     5},
+    {"经典黑条纹西装 (黑条纹+乐福鞋)",     "Classic Black Pinstripe",   kSetPinstripe,      5},
+    {"蛇纹黑帮教父 (蛇纹西装+鳄鱼皮靴)",   "Snakeskin Crime Boss",      kSetSnakeskinBoss,  5},
+    {"米棕条纹复古绅士 (成套条纹亚麻)",    "Cream & Brown Pinstripe",   kSetGentlemanBrown, 5},
+    {"橄榄绿轻奢雅痞 (橄榄西装+卡其裤)",   "Olive Smart Casual",        kSetOliveBlazer,    5},
+    {"胡桃棕名流穿搭 (棕西装+米白斜纹裤)", "Walnut Luxury Blazer",      kSetWalnutBlazer,   5},
+    {"暗紫夜店大佬西装 (梅紫提花+麂皮鞋)", "Plum Jacquard Nightclub",   kSetPlumClub,       4},
+};
+
+// ============================================================================
+// Category 2: Vice City Shirts & Nightclub (8 sets)
+// ============================================================================
+inline constexpr uint32_t kSetHawaiian[] = {
+    0x661296B5u,  // Hawaiian Shirt (Blue Beach Tile)
+    0xD54AFDC2u,  // Pre-Loved Slim Fit Jeans (Raw Indigo)
+    0x35E0E108u,  // Canvas Low Tops (White & Black)
+    0x30860462u,  // Gold Aviator Sunglasses
+};
+
+inline constexpr uint32_t kSetPalmHawaiian[] = {
+    0xC3A651DBu,  // Hawaiian Shirt (Green Palms & Flowers)
+    0x84EE7E8Bu,  // Drawstring Chinos (White Linen)
+    0x19D628F3u,  // Canvas Low Tops (Cream)
+    0x4844FE3Fu,  // Bucket Hat (Seafoam Palm Print)
+    0xF9F575BDu,  // Silver Mirrored Aviators
+};
+
+inline constexpr uint32_t kSetTigerCuban[] = {
+    0xB2DEB380u,  // Cuban Shirt (Tiger Print)
+    0x7F78BCDDu,  // Slim Stretch Chinos (Black)
+    0x11EB277Eu,  // Horsebit Loafers (Black Leather & Gold)
+    0x30860462u,  // Gold Aviator Sunglasses
+};
+
+inline constexpr uint32_t kSetSnakeskinClub[] = {
+    0x82EC9129u,  // Cuban Shirt (Anthracite Snakeskin)
+    0x08E4B12Cu,  // Worn Leather Jeans (Black)
+    0xD7B65029u,  // Ankle Cushion Logger Boots (Black Leather)
+    0x67BE753Au,  // Shield Aviators (Black & Black)
+};
+
+inline constexpr uint32_t kSetWhiteSilk[] = {
+    0x7FE44D8Cu,  // Cuban Shirt (White Silk)
+    0x820C4204u,  // Slim Stretch Chinos (Dark Blue)
+    0xFAB4EC5Au,  // Penny Loafers (Warm Brown Leather)
+    0x7386601Bu,  // Classic Aviators (Silver & Smoky)
+};
+
+inline constexpr uint32_t kSetBlackSilk[] = {
+    0x27B29C32u,  // Cuban Shirt (Black Silk)
+    0xECDC9233u,  // Slim Stretch Chinos (Ivory)
+    0xC6928412u,  // Penny Loafers (Black Leather)
+    0x17E8BB9Cu,  // Flat Top Aviators (White, Pink & Teal Retro)
+};
+
+inline constexpr uint32_t kSetBurgundyResort[] = {
+    0x755C3548u,  // Hawaiian Shirt (Burgundy Trouard's)
+    0x3F303C49u,  // Slim Stretch Chinos (Taupe)
+    0xD7E126AFu,  // Penny Loafers (Brown Leather)
+    0x9B5319F9u,  // Raffia Panama Hat (Navy Band)
+};
+
+inline constexpr uint32_t kSetYellowFloral[] = {
+    0x7FD2CA35u,  // Hawaiian Shirt (Yellow Greco Floral)
+    0x88F03659u,  // Regular Cargo Shorts (Black)
+    0x32BADBC0u,  // Vintage Canvas Low Tops (Black & White)
+    0x116F9095u,  // VC Stylized Bucket Hat (Light Teal)
+};
+
+inline constexpr OutfitPreset kPresetCat2[] = {
+    {"罪恶都市蓝花衬衫 (蓝花衬衫+牛仔)",   "Vice City Blue Hawaiian",   kSetHawaiian,       4},
+    {"绿棕榈热带度假 (绿花衬衫+白亚麻裤)", "Green Palm Tropical",       kSetPalmHawaiian,   5},
+    {"虎纹狂野大佬 (虎纹古巴衬衫+黑金鞋)", "Tiger Print Cuban Boss",    kSetTigerCuban,     4},
+    {"黑蛇纹夜店狂徒 (蛇纹衬衫+黑皮裤)",   "Snakeskin Nightclub",       kSetSnakeskinClub,  4},
+    {"白色真丝贵公子 (白真丝+深蓝斜纹裤)", "White Silk Resort",         kSetWhiteSilk,      4},
+    {"黑色真丝复古潮男 (黑真丝+粉青墨镜)", "Black Silk & Retro Shades", kSetBlackSilk,      4},
+    {"酒红复古花衬衫 (酒红衬衫+巴拿马帽)", "Burgundy Resort & Panama",  kSetBurgundyResort, 4},
+    {"明黄印花街头风 (黄花衬衫+罪城渔夫帽)","Yellow Floral & VC Bucket", kSetYellowFloral,   4},
+};
+
+// ============================================================================
+// Category 3: Street, Varsity & Americana (12 sets)
+// ============================================================================
+inline constexpr uint32_t kSetStreetHoodie[] = {
+    0x57CDBA0Eu,  // Drip Drops Pullover Hoodie (Black)
+    0x4F1FD997u,  // Slim Fit Jeans (Dark Faded Black)
+    0x32BADBC0u,  // Vintage Canvas Low Tops (Black & White)
+    0x3DE288C2u,  // Quickscope Cap (Deep Gray)
+};
+
+inline constexpr uint32_t kSetSunsetHoodie[] = {
+    0x68012ED4u,  // Key Lento Sunset Hoodie (Midnight Blue)
+    0xC5995E5Fu,  // Pre-Loved Slim Fit Jeans (Light Gray Wash)
+    0x35E0E108u,  // Canvas Low Tops (White & Black)
+    0xD43F4B5Au,  // Tall Beanie (Black)
+};
+
+inline constexpr uint32_t kSetForestHoodie[] = {
+    0xAA41DEF9u,  // Drip Drops Pullover Hoodie (Forest Green)
+    0x55202A2Au,  // Pocket Utility Cargos (Beige)
+    0x32BADBC0u,  // Vintage Canvas Low Tops (Black & White)
+    0x36765AA2u,  // Bucket Hat (Black Woven)
+};
+
+inline constexpr uint32_t kSetSfVarsity[] = {
+    0x2BCA6492u,  // San Fierro Disruptors Jacket (Navy, Orange & Leather)
+    0x840C8C50u,  // White Tank Top
+    0xD54AFDC2u,  // Pre-Loved Slim Fit Jeans (Raw Indigo)
+    0x35E0E108u,  // Canvas Low Tops (White & Black)
+};
+
+inline constexpr uint32_t kSetRedBaseball[] = {
+    0x6C028F24u,  // Eris Baseball Jacket (Red & White)
+    0x840C8C50u,  // White Tank Top
+    0x4F1FD997u,  // Slim Fit Jeans (Dark Faded Black)
+    0x7DD7E2C7u,  // Retro Baseball Low Tops (Dirty White & Red)
+    0x555F1E19u,  // Eris Origins Cap (Dark Red & White)
+};
+
+inline constexpr uint32_t kSetVarsity[] = {
+    0xB06E17EEu,  // Void Varsity Jacket (Midnight Blue & White)
+    0x840C8C50u,  // White Tank Top
+    0xD54AFDC2u,  // Pre-Loved Slim Fit Jeans (Raw Indigo)
+    0x35E0E108u,  // Canvas Low Tops (White & Black)
+};
+
+inline constexpr uint32_t kSetIvoryLeather[] = {
+    0x2C6A9BA7u,  // Bigness Bomber Jacket (Ivory Leather)
+    0xDD566590u,  // Black Tank Top
+    0x4F1FD997u,  // Slim Fit Jeans (Dark Faded Black)
+    0x91E08F75u,  // Old Leather Work Boots (Distressed Black)
+    0x7386601Bu,  // Classic Aviators (Silver & Smoky)
+};
+
+inline constexpr uint32_t kSetBrownLeather[] = {
+    0xF5E1AE96u,  // Bigness Bomber Jacket (Muted Brown Leather)
+    0x840C8C50u,  // White Tank Top
+    0x22E2568Eu,  // Distressed Slim Fit Jeans (Raw Indigo)
+    0x7FB67E6Au,  // Moc Toe Boots (Tan Leather)
+    0xE6F27FC5u,  // Double Bar Aviators (Gold & Brown)
+};
+
+inline constexpr uint32_t kSetBiker[] = {
+    0xFDDAE7E3u,  // Eris Elite Bomber Jacket (Black)
+    0xDD566590u,  // Black Tank Top
+    0x08E4B12Cu,  // Worn Leather Jeans (Black)
+    0xD7B65029u,  // Ankle Cushion Logger Boots (Black Leather)
+    0x247B4D11u,  // Final Chapter Biker Helmet (Black)
+    0x89174C8Cu,  // Tactical Gloves
+};
+
+inline constexpr uint32_t kSetDenim[] = {
+    0x37F79225u,  // Long Sleeve Trucker Jacket (Faded Indigo)
+    0xDD566590u,  // Black Tank Top
+    0xD54AFDC2u,  // Pre-Loved Slim Fit Jeans (Raw Indigo)
+    0xFB7797A3u,  // Ankle Cushion Logger Boots (Tan Leather)
+};
+
+inline constexpr uint32_t kSetGiletOutdoor[] = {
+    0x20603C91u,  // Hinterland Gilet (Black)
+    0xE244EEE5u,  // Eris Origins Long Sleeve Top (Gray)
+    0x55202A2Au,  // Pocket Utility Cargos (Beige)
+    0x7FB67E6Au,  // Moc Toe Boots (Tan Leather)
+};
+
+inline constexpr uint32_t kSetSporty[] = {
+    0x50266205u,  // Liberty City Swingers Track Jacket (Navy)
+    0x840C8C50u,  // White Tank Top
+    0x3DF2B50Du,  // Classic Joggers (Gray Heather Melange)
+    0x35E0E108u,  // Canvas Low Tops (White & Black)
+    0xC94A8A45u,  // LC Swingers Cap (Navy)
+};
+
+inline constexpr OutfitPreset kPresetCat3[] = {
+    {"街头潮酷黑卫衣 (黑卫衣+黑牛+板鞋)",  "Street Black Hoodie",       kSetStreetHoodie, 4},
+    {"日落海湾潮牌卫衣 (午夜蓝卫衣+毛线帽)","Sunset Hoodie & Beanie",    kSetSunsetHoodie, 4},
+    {"森林绿工装潮男 (森绿卫衣+卡其工装)", "Forest Hoodie & Cargos",    kSetForestHoodie, 4},
+    {"圣菲耶罗皮袖棒球服 (蓝橙拼色皮袖)",  "SF Disruptors Varsity",     kSetSfVarsity,    4},
+    {"红白热血棒球夹克 (红白棒球服+红白鞋)","Red & White Baseball",      kSetRedBaseball,  5},
+    {"学院风蓝白棒球服 (午夜蓝白+牛仔裤)", "Midnight Blue Varsity",     kSetVarsity,      4},
+    {"象牙白皮衣潮男 (白皮飞行夹克+黑靴)", "Ivory Leather Bomber",      kSetIvoryLeather, 5},
+    {"复古棕皮衣骑士 (棕皮夹克+工装靴)",   "Brown Leather & Denim",     kSetBrownLeather, 5},
+    {"机车骑士套装 (黑夹克+皮裤+头盔)",    "Biker Bomber & Leather",    kSetBiker,        6},
+    {"美式丹宁牛仔夹克 (牛仔外套+棕战靴)", "Denim Trucker Casual",      kSetDenim,        4},
+    {"户外机能马甲风 (黑马甲+灰卫衣+工装)","Outdoor Gilet & Cargos",    kSetGiletOutdoor, 4},
+    {"休闲运动慢跑套装 (运动外套+慢跑裤)", "Sporty Tracksuit",          kSetSporty,       5},
+};
+
+// ============================================================================
+// Category 4: Beach, Outdoors & Special Jobs (8 sets)
+// ============================================================================
+inline constexpr uint32_t kSetBeach[] = {
+    0x127DDE2Eu,  // Old VC Super Raceway Tank (White)
+    0xC04B24AAu,  // Gill Joy Baggy Board Shorts (Cyan Tiki Skull)
+    0x19D628F3u,  // Canvas Low Tops (Cream)
+    0x9B5319F9u,  // Raffia Panama Hat (Navy Band)
+    0xF9F575BDu,  // Silver Mirrored Aviators
+};
+
+inline constexpr uint32_t kSetFishing[] = {
+    0x7641DBFBu,  // Lure & Reel Graphic Top (White & Blue Camo)
+    0x4B29DF27u,  // Lure & Reel Boonie Hat (Soft Blue)
+    0xD71652ACu,  // Regular Cargo Shorts (Faded Navy)
+    0xA66D06E4u,  // Hiking Boots (Black)
+};
+
+inline constexpr uint32_t kSetSummerShorts[] = {
+    0xAE080664u,  // Killtelligence T-Shirt (Gray Heather)
+    0x88F03659u,  // Regular Cargo Shorts (Black)
+    0x32BADBC0u,  // Vintage Canvas Low Tops (Black & White)
+    0xE693407Fu,  // Eris Elite Cap (Deep Gray & Black)
+};
+
+inline constexpr uint32_t kSetFlannel[] = {
+    0x7B4B0B44u,  // Old Flannel Shirt (Faded Red & Blue Plaid)
+    0x22E2568Eu,  // Distressed Slim Fit Jeans (Raw Indigo)
+    0xE914F2E6u,  // Ankle Cushion Logger Boots (Chestnut Leather)
+};
+
+inline constexpr uint32_t kSetPilot[] = {
+    0xC117F097u,  // Flight Helmet (Gray Gloss)
+    0x1BFC1CFFu,  // Retro Zipped Windbreaker (Taupe U.S. Army)
+    0xDD566590u,  // Black Tank Top
+    0x997B6A37u,  // Tactical Harness
+    0x89174C8Cu,  // Tactical Gloves
+    0x7DCFB6C3u,  // Slim Classic Cargos (Black Contrast Stitch)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kSetHazmat[] = {
+    0xFE635241u,  // BDC Hazmat Suit (Light Teal)
+    0xC961C1DEu,  // Gas Mask
+    0x44DEC54Bu,  // Chemical Gloves
+    0xA66D06E4u,  // Hiking Boots (Black)
+};
+
+inline constexpr uint32_t kSetMotocross[] = {
+    0x2A8B7F69u,  // Eris Elite Long Sleeve Top (Black)
+    0x8C81E84Du,  // Motocross Chest Armor
+    0x7A223A03u,  // Motocross Arm Armor
+    0xDC20DCA0u,  // Off-Road Motorcycle Helmet (Black)
+    0x12C94970u,  // Motocross Pants (Black, Lime & Blue)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kSetCoveralls[] = {
+    0x6452D4D5u,  // Scared Shit Coveralls (Red)
+    0x723FF14Au,  // PG Fire Service Cap (Black)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr OutfitPreset kPresetCat4[] = {
+    {"罪恶海滩度假风 (白背心+冲浪裤+草帽)", "Vice Beach Resort",        kSetBeach,        5},
+    {"海湾垂钓户外风 (垂钓帽+短裤+徒步靴)", "Bayou Fishing Outdoors",   kSetFishing,      4},
+    {"夏日街头短裤风 (灰T恤+黑工装短裤)",   "Summer Cargo Shorts",      kSetSummerShorts, 4},
+    {"美式复古格子衫 (法兰绒+复古牛仔)",    "Classic Flannel & Jeans",  kSetFlannel,      3},
+    {"战斗机飞行员 (飞行头盔+战术背带)",    "Fighter Pilot",            kSetPilot,        7},
+    {"BDC 防化服套装 (防化服+防毒面具)",    "BDC Hazmat Suit",          kSetHazmat,       4},
+    {"越野摩托护甲 (护胸+护臂+越野头盔)",   "Motocross Armor",          kSetMotocross,    6},
+    {"红色工装连体服 (消防帽+红色连体服)",  "Red Utility Coveralls",    kSetCoveralls,    3},
+};
+
+inline constexpr OutfitPresetCategory kOutfitPresetCategories[] = {
+    {"执法与战术套装",     "Police & Tactical",        kPresetCat0,  9},
+    {"西装与大佬穿搭",     "Suits & Boss",             kPresetCat1, 11},
+    {"罪城花衬衫与夜店",   "Vice Shirts & Nightclub",  kPresetCat2,  8},
+    {"街头、潮酷与复古",   "Street & Americana",       kPresetCat3, 12},
+    {"海滩、户外与职业",   "Beach & Special Jobs",     kPresetCat4,  8},
+};
+inline constexpr int kOutfitPresetCategoryCount = 5;
+inline constexpr int kOutfitPresetTotalCount    = 48;
+
+// ============================================================================
+// Single Gear Pieces (24 verified items — preserves current outfit)
+// ============================================================================
+inline constexpr GarmentPiece kSinglePieces[] = {
+    {"大檐警帽 (警用制服帽)",         "Police Uniform Cap",          0xC8D69F59u},
+    {"消防局鸭舌帽 (黑色)",           "PG Fire Service Cap",         0x723FF14Au},
+    {"警用武装腰带 (配枪套)",         "Police Duty Belt",            0x03B49E0Fu},
+    {"军用战术腰带",                  "Military Duty Belt",          0x54C397B0u},
+    {"SWAT 重型防弹护甲",             "SWAT Heavy Torso Armor",      0x5599FB5Bu},
+    {"SWAT 护臂护甲",                 "SWAT Arm Armor",              0xF6343F87u},
+    {"黑色军用防弹衣",                "Black Body Armor",            0x63EEBFA8u},
+    {"军绿色防弹衣",                  "Green Body Armor",            0x03FC7FC1u},
+    {"黑色战术手套",                  "Tactical Gloves",             0x89174C8Cu},
+    {"警用隐蔽耳麦",                  "Police Inner Earpiece",       0x3023C5CDu},
+    {"战术降噪耳机",                  "Tactical Over-Ear Headset",   0x960AC1F8u},
+    {"战斗机飞行员头盔",              "Flight Helmet (Gray)",        0xC117F097u},
+    {"黑色越野摩托头盔",              "Off-Road Moto Helmet",        0xDC20DCA0u},
+    {"防毒面具 (Gas Mask)",           "Gas Mask",                    0xC961C1DEu},
+    {"全覆式黑色防毒呼吸面罩",        "Black Full Respirator",       0x0703D646u},
+    {"曲棍球战术面具 (黑白)",         "Hockey Mask (Black & White)", 0x88C33563u},
+    {"金边飞行员墨镜",                "Gold Aviator Sunglasses",     0x30860462u},
+    {"银色反光飞行员墨镜",            "Silver Mirrored Aviators",    0xF9F575BDu},
+    {"黑色修身西装外套",              "Fitted Black Suit Jacket",    0x9519B992u},
+    {"深蓝长袖制服风衬衫",            "Muted Blue Long Sleeve Shirt",0x47B41AF7u},
+    {"黑色工装战术长裤",              "Black Slim Classic Cargos",   0x7DCFB6C3u},
+    {"深蓝警风战术长裤",              "Dark Blue Slim Cargos",       0xAEB810C7u},
+    {"黑色西裤",                      "Black Dress Pants",           0x2BDB9191u},
+    {"黑色轻便战术靴",                "Black Tactical Boots",        0xC906E1C8u},
+};
+inline constexpr int kSinglePieceCount = 24;
+
+inline constexpr ClothingSlot kRemovableSlots[] = {
+    {"脱下帽子",         "Remove Hat",        0x9925C067u},
+    {"脱下头盔",         "Remove Helmet",     0x119F1244u},
+    {"脱下面具 / 面罩",  "Remove Mask",       0x7505EF42u},
+    {"脱下眼镜 / 墨镜",  "Remove Glasses",    0x05CB9F45u},
+    {"脱下外套",         "Remove Jacket",     0xB82D0DBAu},
+    {"脱下背心 / 防弹衣","Remove Vest",       0x485EE834u},
+    {"脱下衬衫 / 上衣",  "Remove Shirt",      0x1B3E549Cu},
+    {"脱下裤子",         "Remove Pants",      0x1D4C528Au},
+    {"脱下鞋子 / 靴子",  "Remove Shoes",      0xD7C6BADDu},
+    {"脱下手套",         "Remove Gloves",     0xEABE0032u},
+};
+inline constexpr int kRemovableSlotCount = 10;

@@ -18,12 +18,16 @@ namespace spawn {
 
 namespace {
 
-constexpr uint64_t kVehicleTask   = 0xB160382E3F59FF92ull;
-constexpr uint64_t kCreateVehicle = 0xE964952958DEF7B3ull;
-constexpr uint64_t kPedTask       = 0x50C400F33D4A0D55ull;
-constexpr uint64_t kCreatePed     = 0x84FAC91ED5FE7B56ull;
-constexpr int      kMaxFrames     = 300;
-constexpr int      kSettleFrames  = 60;
+constexpr uint64_t kVehicleTask        = 0xB160382E3F59FF92ull;
+constexpr uint64_t kLookTask           = 0xFB5F29C7C0D2C90Full;
+constexpr uint64_t kCreateVehicle      = 0xE964952958DEF7B3ull;
+constexpr uint64_t kFinalizeAppearance = 0x7CB2C44217AD78A0ull;
+constexpr uint64_t kApplyAppearance    = 0xCB938A84ADA7AA53ull;
+constexpr uint32_t kTaskGenericId      = 0x8000002Fu;
+constexpr uint32_t kLookTaskModIdx     = 0x0F80u;
+constexpr uint32_t kBaseVariantHash    = 0x44E21C90u;  // joaat("base")
+constexpr int      kMaxFrames          = 300;
+constexpr int      kSettleFrames       = 60;
 
 using PinFn   = void (*)(void*, void*);
 using UnpinFn = void (*)(void*);
@@ -34,9 +38,9 @@ uint8_t* g_pinFn    = nullptr;
 uint8_t* g_unpinFn  = nullptr;
 int      g_tlsSlot  = -1;
 
-uint64_t g_cachedProg     = 0;
-uint32_t g_cachedVehToken = 0;
-uint32_t g_cachedPedToken = 0;
+uint64_t g_cachedProg      = 0;
+uint32_t g_cachedVehToken  = 0;
+uint32_t g_cachedLookToken = 0;
 
 struct PendingVehSpawn {
     uint64_t    holder[4] = {};
@@ -54,12 +58,15 @@ struct SettlingVehicle {
     int     frames = 0;
 };
 
-struct PendingPedSwitch {
-    bool        active    = false;
+enum class LookPhase { Idle, Finalizing, Applying };
+
+struct PendingLook {
+    LookPhase   phase     = LookPhase::Idle;
+    uint32_t    req       = 0;
+    Ped         targetPed{};
     uint64_t    holder[4] = {};
     std::string label;
     bool        zh        = true;
-    Ped         parkedCur{};
     int         frames    = 0;
 };
 
@@ -67,9 +74,9 @@ std::vector<PendingVehSpawn> g_pendingVehs;
 std::vector<SettlingVehicle> g_settlingVehs;
 Vehicle                      g_lastSpawnedVeh{};
 
-PendingPedSwitch g_pendingPed;
-Ped              g_ownPed{};
-Ped              g_modelPed{};
+PendingLook g_pendingLook;
+uint32_t    g_savedLookReq = 0;
+bool        g_hasSavedLook = false;
 
 thread_local bool    t_inSafe  = false;
 thread_local jmp_buf t_safeJmp;
@@ -219,21 +226,21 @@ uint8_t* gameTlsBlock() {
     return g_tlsSlot >= 0 ? tlsBlockAt(g_tlsSlot) : nullptr;
 }
 
-uint32_t findTaskToken(uint64_t taskHash) {
+// Resolves both the Vehicle task token (hash kVehicleTask) and the Look task token
+// (hash kLookTask, index 0xF80 in the 'native' module) in the CURRENT script program.
+void resolveProgramTokens() {
     uint64_t prog = currentProgram();
-    if (!prog) return 0;
-    if (prog == g_cachedProg) {
-        if (taskHash == kVehicleTask && g_cachedVehToken != 0) return g_cachedVehToken;
-        if (taskHash == kPedTask     && g_cachedPedToken != 0) return g_cachedPedToken;
-    } else {
-        g_cachedProg     = prog;
-        g_cachedVehToken = 0;
-        g_cachedPedToken = 0;
+    if (!prog) return;
+    if (prog == g_cachedProg && g_cachedVehToken != 0 && g_cachedLookToken != 0) return;
+    if (prog != g_cachedProg) {
+        g_cachedProg      = prog;
+        g_cachedVehToken  = 0;
+        g_cachedLookToken = 0;
     }
 
     uint64_t tab = q64(prog + 0x148);
     uint32_t cnt = q32(prog + 0x144);
-    if (!tab || cnt == 0) return 0;
+    if (!tab || cnt == 0) return;
 
     static uint8_t buf[136 * 2048];
     for (uint32_t i = 0; i < cnt && i < 64; ++i) {
@@ -241,22 +248,22 @@ uint32_t findTaskToken(uint64_t taskHash) {
         if (!safeRead(tab + i * 24ull, &e, 24)) continue;
         uint64_t recs = q64(e.mod + 0x30);
         if (!recs) continue;
+
         for (uint32_t first = e.base; first < e.end; first += 2048) {
             uint32_t n = std::min<uint32_t>(e.end - first, 2048);
             if (!safeRead(recs + static_cast<uint64_t>(first - e.base) * 136ull, buf, n * 136ull)) break;
             for (uint32_t k = 0; k < n; ++k) {
                 uint64_t h = 0;
                 memcpy(&h, buf + k * 136 + 0x10, 8);
-                if (h == taskHash) {
-                    uint32_t tok = first + k;
-                    if (taskHash == kVehicleTask) g_cachedVehToken = tok;
-                    if (taskHash == kPedTask)     g_cachedPedToken = tok;
-                    return tok;
+                if (h == kVehicleTask) {
+                    g_cachedVehToken = first + k;
+                } else if (h == kLookTask) {
+                    g_cachedLookToken = first + k;
                 }
             }
+            if (g_cachedVehToken != 0 && g_cachedLookToken != 0) return;
         }
     }
-    return 0;
 }
 
 bool callPin(uint64_t holder[4], uint64_t task) {
@@ -292,7 +299,7 @@ uint64_t resolveStrong(uint32_t handle) {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers: Ground probing, safe deletion, ped parking
+// Helpers: Ground probing, safe deletion, appearance pipeline
 // ---------------------------------------------------------------------------
 bool probeGroundNear(Vector3 pos, float* outZ) {
     const float probes[] = {pos.z + 2.0f, pos.z + 8.0f, pos.z + 30.0f, pos.z + 100.0f};
@@ -320,53 +327,6 @@ void deleteVehicleSafe(Vehicle v) {
     }
 }
 
-void deletePedSafe(Ped p) {
-    if (!p.valid()) return;
-    if (!N::DOES_ENTITY_EXIST(p)) return;
-    N::DELETE_ENTITY(reinterpret_cast<Any>(&p));
-}
-
-void parkPed(Ped p, bool on) {
-    if (!p.valid()) return;
-    N::SET_ENTITY_VISIBLE(p, on ? FALSE : TRUE);
-    N::SET_ENTITY_COLLISION(p, on ? FALSE : TRUE, on ? FALSE : TRUE, FALSE);
-    N::FREEZE_ENTITY_POSITION(p, on ? TRUE : FALSE);
-    N::SET_ENTITY_INVINCIBLE(p, on ? TRUE : FALSE);
-}
-
-void rememberPeds() {
-    wchar_t v[96] = L"";
-    if (g_ownPed.valid()) {
-        swprintf(v, 96, L"%llx %llx %llx %llx",
-                 static_cast<unsigned long long>(g_ownPed.a),
-                 static_cast<unsigned long long>(g_ownPed.b),
-                 static_cast<unsigned long long>(g_modelPed.a),
-                 static_cast<unsigned long long>(g_modelPed.b));
-    }
-    SetEnvironmentVariableW(L"GTA6TRAINER_CHANGED_PED", g_ownPed.valid() ? v : nullptr);
-}
-
-void recallPeds() {
-    wchar_t v[96] = {};
-    unsigned long long n[4] = {};
-    if (GetEnvironmentVariableW(L"GTA6TRAINER_CHANGED_PED", v, 96) &&
-        swscanf(v, L"%llx %llx %llx %llx", &n[0], &n[1], &n[2], &n[3]) == 4) {
-        g_ownPed   = {n[0], n[1]};
-        g_modelPed = {n[2], n[3]};
-    }
-}
-
-bool forgetIfReplaced() {
-    if (!g_ownPed.valid()) return false;
-    Ped cur = N::PLAYER_PED_ID();
-    if (cur == g_modelPed) return false;
-    if (N::DOES_ENTITY_EXIST(g_ownPed)) parkPed(g_ownPed, false);
-    g_ownPed   = Ped{};
-    g_modelPed = Ped{};
-    rememberPeds();
-    return true;
-}
-
 float forwardDistanceFor(VehKind kind) {
     switch (kind) {
         case VehKind::Ground:        return 6.0f;
@@ -376,6 +336,48 @@ float forwardDistanceFor(VehKind kind) {
         case VehKind::LargeAircraft: return 19.0f;
     }
     return 6.0f;
+}
+
+bool ensureSavedLook(Ped p) {
+    if (g_hasSavedLook) return true;
+    uint32_t req = N::CREATE_APPEARANCE_REQUEST();
+    if ((req & 0xFFFFu) == 0xFFFFu) return false;
+    if (!N::CAPTURE_PED_LOOK_FULL(p, req)) {
+        N::RELEASE_APPEARANCE_REQUEST(req);
+        return false;
+    }
+    g_savedLookReq = req;
+    g_hasSavedLook = true;
+    core::log("appearance: saved original look in req=0x%X", req);
+    return true;
+}
+
+std::string startFinalizeAndApply(Ped p, uint32_t req, const std::string& label, bool zh) {
+    resolveProgramTokens();
+    if (!g_cachedLookToken) {
+        N::RELEASE_APPEARANCE_REQUEST(req);
+        return zh ? "当前脚本未找到外观任务令牌" : "Look task token not found";
+    }
+
+    core::nativeInit(kFinalizeAppearance);
+    core::nativePush64(req);
+    core::nativePush64(0);
+    core::nativePush64(g_cachedLookToken);
+    uint64_t task = core::nativeCall()[0];
+
+    g_pendingLook = PendingLook{};
+    if (!callPin(g_pendingLook.holder, task)) {
+        N::RELEASE_APPEARANCE_REQUEST(req);
+        return zh ? "游戏未返回有效的外观加载任务" : "Finalize appearance returned no valid task";
+    }
+
+    g_pendingLook.phase     = LookPhase::Finalizing;
+    g_pendingLook.req       = req;
+    g_pendingLook.targetPed = p;
+    g_pendingLook.label     = label;
+    g_pendingLook.zh        = zh;
+    g_pendingLook.frames    = 0;
+    return "";
 }
 
 }  // namespace
@@ -390,8 +392,6 @@ void init(uint8_t* gameBase) {
     if (!g_veh) {
         g_veh = AddVectoredExceptionHandler(0, spawnVehHandler);
     }
-
-    recallPeds();
 
     constexpr char kPinSig[]   = "41 57 41 56 41 54 56 57 53 48 83 EC 38 48 89 D7 8B 05 ? ? ? ?";
     constexpr char kUnpinSig[] = "41 57 41 56 41 54 56 57 53 48 83 EC 28 83 39 00 48 89 CE";
@@ -417,9 +417,8 @@ bool isAvailable() {
     return g_pinFn != nullptr && g_unpinFn != nullptr && core::nativeExists(kCreateVehicle);
 }
 
-bool isChangedPed() {
-    forgetIfReplaced();
-    return g_ownPed.valid();
+bool hasSavedLook() {
+    return g_hasSavedLook;
 }
 
 std::string requestVehicle(uint64_t modelKey, const std::string& label,
@@ -428,8 +427,8 @@ std::string requestVehicle(uint64_t modelKey, const std::string& label,
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return "Player ped not ready";
 
-    uint32_t token = findTaskToken(kVehicleTask);
-    if (!token) return "Vehicle task token not found in current script";
+    resolveProgramTokens();
+    if (!g_cachedVehToken) return "Vehicle task token not found in current script";
 
     // Avoid overlapping vehicles by replacing the previous spawned vehicle.
     Vehicle curVeh = N::GET_VEHICLE_PED_IS_USING(p, FALSE);
@@ -465,7 +464,7 @@ std::string requestVehicle(uint64_t modelKey, const std::string& label,
     memcpy(&cells[6], &heading, 4);
     cells[7]  = 0x10100;
     cells[10] = 0xBF80000000000000ull;
-    cells[13] = token;
+    cells[13] = g_cachedVehToken;
 
     core::nativeInit(kCreateVehicle);
     for (uint64_t c : cells) core::nativePush64(c);
@@ -487,100 +486,124 @@ std::string requestVehicle(uint64_t modelKey, const std::string& label,
     return "";
 }
 
-std::string requestPedSwitch(uint64_t modelKey, const std::string& label, bool zh) {
-    if (!isAvailable() || !core::nativeExists(kCreatePed)) {
-        return zh ? "角色切换接口未就绪" : "Ped spawner not ready";
+std::string applyGarments(const uint32_t* items, int count, const std::string& label,
+                          bool cleanStart, bool zh) {
+    if (!isAvailable() || !core::nativeExists(kFinalizeAppearance) || !core::nativeExists(kApplyAppearance)) {
+        return zh ? "换装接口未就绪" : "Appearance natives not ready";
     }
-    if (g_pendingPed.active) {
-        return zh ? "上一个换装请求正在处理中" : "Previous outfit change still pending";
+    if (g_pendingLook.phase != LookPhase::Idle) {
+        return zh ? "上一套服装正在穿戴中，请稍候" : "Previous outfit change still in progress";
     }
-    Ped cur = N::PLAYER_PED_ID();
-    if (!cur.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
 
-    Vehicle curVeh = N::GET_VEHICLE_PED_IS_USING(cur, FALSE);
-    if (curVeh.valid()) {
-        return zh ? "请先下车再更换制服/角色" : "Get out of the vehicle first";
+    ensureSavedLook(p);
+
+    uint32_t req = N::CREATE_APPEARANCE_REQUEST();
+    if ((req & 0xFFFFu) == 0xFFFFu) {
+        return zh ? "没有可用的外观请求槽位" : "No free appearance request slot";
+    }
+    BOOL captured = cleanStart ? N::CAPTURE_PED_LOOK_BODY(p, req) : N::CAPTURE_PED_LOOK_FULL(p, req);
+    if (!captured) {
+        N::RELEASE_APPEARANCE_REQUEST(req);
+        return zh ? "无法读取当前主角外观" : "Failed to capture current ped look";
     }
 
-    forgetIfReplaced();
-
-    uint32_t token = findTaskToken(kPedTask);
-    if (!token) return zh ? "当前脚本未找到角色生成令牌" : "Ped task token not found";
-
-    Vector3 at = N::GET_ENTITY_COORDS(cur, FALSE);
-    float heading = N::GET_ENTITY_HEADING(cur);
-    parkPed(cur, true);
-
-    uint64_t cells[14] = {
-        modelKey, 0, 0, 0,
-        1, 0, 1, 0,
-        0, static_cast<uint32_t>(-15793149), 1, 0, 0,
-        token
-    };
-    memcpy(&cells[1], &at, 16);
-    memcpy(&cells[3], &heading, 4);
-
-    core::nativeInit(kCreatePed);
-    for (uint64_t c : cells) core::nativePush64(c);
-    uint64_t task = core::nativeCall()[0];
-
-    g_pendingPed = PendingPedSwitch{};
-    if (!callPin(g_pendingPed.holder, task)) {
-        parkPed(cur, false);
-        return zh ? "游戏未返回有效的角色生成任务" : "Game returned no valid ped task";
+    int accepted = 0;
+    for (int i = 0; i < count; ++i) {
+        uint32_t item = items[i];
+        uint32_t var  = N::GET_GARMENT_VARIANT_FOR_PED(p, item);
+        if (var == 0) var = kBaseVariantHash;
+        uint64_t packed = static_cast<uint64_t>(item) | (static_cast<uint64_t>(var) << 32);
+        if (N::ADD_LOOK_ITEM(req, packed)) ++accepted;
     }
-    g_pendingPed.active    = true;
-    g_pendingPed.label     = label;
-    g_pendingPed.zh        = zh;
-    g_pendingPed.parkedCur = cur;
-    g_pendingPed.frames    = 0;
+    N::SETTLE_LOOK_REQUEST(req, 0, p, 0);
+    core::log("appearance: '%s' added %d/%d items (req=0x%X)", label.c_str(), accepted, count, req);
 
-    core::log("spawn: requested ped switch '%s' (0x%016llX)", label.c_str(), static_cast<unsigned long long>(modelKey));
+    return startFinalizeAndApply(p, req, label, zh);
+}
+
+std::string removeClothingSlot(uint32_t slotHash, const std::string& label, bool zh) {
+    if (!isAvailable() || !core::nativeExists(kFinalizeAppearance) || !core::nativeExists(kApplyAppearance)) {
+        return zh ? "换装接口未就绪" : "Appearance natives not ready";
+    }
+    if (g_pendingLook.phase != LookPhase::Idle) {
+        return zh ? "上一套服装正在处理中，请稍候" : "Previous outfit change still in progress";
+    }
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+
+    ensureSavedLook(p);
+
+    uint32_t req = N::CREATE_APPEARANCE_REQUEST();
+    if ((req & 0xFFFFu) == 0xFFFFu) {
+        return zh ? "没有可用的外观请求槽位" : "No free appearance request slot";
+    }
+    if (!N::CAPTURE_PED_LOOK_FULL(p, req)) {
+        N::RELEASE_APPEARANCE_REQUEST(req);
+        return zh ? "无法读取当前主角外观" : "Failed to capture current ped look";
+    }
+    N::REMOVE_LOOK_SLOT(req, slotHash);
+    N::SETTLE_LOOK_REQUEST(req, 0, p, 0);
+    return startFinalizeAndApply(p, req, label, zh);
+}
+
+std::string stripToBody(bool zh) {
+    if (!isAvailable() || !core::nativeExists(kFinalizeAppearance) || !core::nativeExists(kApplyAppearance)) {
+        return zh ? "换装接口未就绪" : "Appearance natives not ready";
+    }
+    if (g_pendingLook.phase != LookPhase::Idle) {
+        return zh ? "上一套服装正在处理中，请稍候" : "Previous outfit change still in progress";
+    }
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+
+    ensureSavedLook(p);
+
+    uint32_t req = N::CREATE_APPEARANCE_REQUEST();
+    if ((req & 0xFFFFu) == 0xFFFFu) {
+        return zh ? "没有可用的外观请求槽位" : "No free appearance request slot";
+    }
+    if (!N::CAPTURE_PED_LOOK_BODY(p, req)) {
+        N::RELEASE_APPEARANCE_REQUEST(req);
+        return zh ? "无法读取主角身体外观" : "Failed to capture body-only look";
+    }
+    return startFinalizeAndApply(p, req, zh ? "仅保留身体" : "Body Only", zh);
+}
+
+std::string saveCurrentLook(bool zh) {
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+    uint32_t req = N::CREATE_APPEARANCE_REQUEST();
+    if ((req & 0xFFFFu) == 0xFFFFu) {
+        return zh ? "没有可用的外观请求槽位" : "No free appearance request slot";
+    }
+    if (!N::CAPTURE_PED_LOOK_FULL(p, req)) {
+        N::RELEASE_APPEARANCE_REQUEST(req);
+        return zh ? "无法保存当前穿搭" : "Failed to capture current look";
+    }
+    if (g_hasSavedLook && g_savedLookReq) {
+        N::RELEASE_APPEARANCE_REQUEST(g_savedLookReq);
+    }
+    g_savedLookReq = req;
+    g_hasSavedLook = true;
     return "";
 }
 
-std::string restoreOwnPed(bool zh) {
-    if (g_pendingPed.active) {
-        return zh ? "换装请求正在处理中，请稍候" : "Outfit change in progress";
+std::string restoreSavedLook(bool zh) {
+    if (!g_hasSavedLook || !g_savedLookReq) {
+        return zh ? "尚未保存原穿搭" : "No saved outfit yet";
     }
-    if (!g_ownPed.valid() || forgetIfReplaced()) {
-        return zh ? "当前已经是原主角" : "Already your own character";
+    if (g_pendingLook.phase != LookPhase::Idle) {
+        return zh ? "上一套服装正在处理中，请稍候" : "Previous outfit change still in progress";
     }
-    Ped cur = N::PLAYER_PED_ID();
-    if (!cur.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
 
-    Vehicle curVeh = N::GET_VEHICLE_PED_IS_USING(cur, FALSE);
-    if (curVeh.valid()) {
-        return zh ? "请先下车再恢复原主角" : "Get out of the vehicle first";
-    }
-
-    Ped own = g_ownPed;
-    if (!N::DOES_ENTITY_EXIST(own)) {
-        g_ownPed   = Ped{};
-        g_modelPed = Ped{};
-        rememberPeds();
-        return zh ? "原主角实体已消失，请读取存档恢复" : "Own character no longer exists; load a save";
-    }
-
-    Vector3 pos = N::GET_ENTITY_COORDS(cur, FALSE);
-    float heading = N::GET_ENTITY_HEADING(cur);
-    N::SET_ENTITY_COORDS(own, pos, FALSE, FALSE, FALSE, FALSE, -1.0f);
-    N::SET_ENTITY_HEADING(own, heading);
-    parkPed(cur, true);
-    parkPed(own, false);
-
-    N::CHANGE_PLAYER_PED(N::GET_PLAYER_INDEX(), own, FALSE, TRUE, FALSE);
-    if (N::PLAYER_PED_ID() != own) {
-        parkPed(own, true);
-        parkPed(cur, false);
-        return zh ? "游戏拒绝切换回原主角" : "Game refused to switch back";
-    }
-
-    deletePedSafe(cur);
-    g_ownPed   = Ped{};
-    g_modelPed = Ped{};
-    rememberPeds();
-    return "";
+    uint32_t req = g_savedLookReq;
+    g_savedLookReq = 0;
+    g_hasSavedLook = false;
+    return startFinalizeAndApply(p, req, zh ? "恢复原穿搭" : "Original Outfit", zh);
 }
 
 void tick(bool vehGod) {
@@ -598,7 +621,6 @@ void tick(bool vehGod) {
                 Vehicle v{};
                 memcpy(static_cast<void*>(&v), &q[5], sizeof(Vehicle));
                 if (v.valid()) {
-                    // Brief spawn invincibility while settling so planes/cars never explode on spawn
                     N::SET_ENTITY_INVINCIBLE(v, TRUE);
                     if (it->kind != VehKind::Boat) {
                         N::SET_VEHICLE_ON_GROUND_PROPERLY(v, FALSE, 0, FALSE);
@@ -634,7 +656,6 @@ void tick(bool vehGod) {
             it = g_settlingVehs.erase(it);
             continue;
         }
-        // Re-snap to ground on frame 3 after physics wakes up
         if (it->frames == 3 && it->kind != VehKind::Boat) {
             N::SET_VEHICLE_ON_GROUND_PROPERLY(it->veh, FALSE, 0, FALSE);
         }
@@ -648,46 +669,70 @@ void tick(bool vehGod) {
         }
     }
 
-    // 3. Finish pending ped switch (outfit / uniform)
-    if (g_pendingPed.active) {
-        g_pendingPed.frames++;
-        uint64_t at = resolveStrong(static_cast<uint32_t>(g_pendingPed.holder[0]));
+    // 3. Finish pending protagonist appearance change (Finalize -> Apply -> Release)
+    if (g_pendingLook.phase == LookPhase::Finalizing) {
+        g_pendingLook.frames++;
+        uint64_t at = resolveStrong(static_cast<uint32_t>(g_pendingLook.holder[0]));
         uint64_t q[8] = {};
-        if (at && safeRead(at, q, sizeof(q)) && ((q[2] >> 16) & 0xFF) == 5) {
-            callUnpin(g_pendingPed.holder);
-            bool ok = false;
-            if (q[4] == 0) {
-                Ped newPed{};
-                memcpy(static_cast<void*>(&newPed), &q[5], sizeof(Ped));
-                if (newPed.valid() && N::DOES_ENTITY_EXIST(newPed)) {
-                    N::CHANGE_PLAYER_PED(N::GET_PLAYER_INDEX(), newPed, FALSE, TRUE, FALSE);
-                    if (N::PLAYER_PED_ID() == newPed) {
-                        if (!g_ownPed.valid()) {
-                            g_ownPed = g_pendingPed.parkedCur;
-                        } else if (g_pendingPed.parkedCur != g_ownPed) {
-                            deletePedSafe(g_pendingPed.parkedCur);
-                        }
-                        g_modelPed = newPed;
-                        rememberPeds();
-                        ok = true;
-                        core::log("spawn: switched player ped to '%s'", g_pendingPed.label.c_str());
-                        overlay::toast(std::string(g_pendingPed.zh ? "已换装: " : "Equipped: ") + g_pendingPed.label);
-                    } else {
-                        deletePedSafe(newPed);
-                    }
-                }
+        bool done = at && safeRead(at, q, sizeof(q)) && ((q[2] >> 16) & 0xFF) == 5;
+        if (done) {
+            callUnpin(g_pendingLook.holder);
+            if (q[4] != 0) {
+                N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
+                g_pendingLook.phase = LookPhase::Idle;
+                core::log("appearance: finalize refused for '%s'", g_pendingLook.label.c_str());
+                overlay::toast(std::string(g_pendingLook.zh ? "服装加载被拒绝: " : "Finalize refused: ") + g_pendingLook.label);
+                return;
             }
-            if (!ok) {
-                parkPed(g_pendingPed.parkedCur, false);
-                core::log("spawn: ped switch '%s' failed or refused", g_pendingPed.label.c_str());
-                overlay::toast(std::string(g_pendingPed.zh ? "换装失败: " : "Outfit failed: ") + g_pendingPed.label);
+            // Re-resolve Task<Look> for the CURRENT script program (program may have changed between frames!)
+            resolveProgramTokens();
+            if (!g_cachedLookToken) {
+                N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
+                g_pendingLook.phase = LookPhase::Idle;
+                overlay::toast(std::string(g_pendingLook.zh ? "未找到外观应用令牌: " : "Look token missing: ") + g_pendingLook.label);
+                return;
             }
-            g_pendingPed.active = false;
-        } else if (g_pendingPed.frames >= kMaxFrames) {
-            parkPed(g_pendingPed.parkedCur, false);
-            core::log("spawn: ped switch '%s' timed out", g_pendingPed.label.c_str());
-            overlay::toast(std::string(g_pendingPed.zh ? "换装超时: " : "Outfit timed out: ") + g_pendingPed.label);
-            g_pendingPed.active = false;
+
+            Ped p = N::PLAYER_PED_ID();
+            if (!p.valid()) p = g_pendingLook.targetPed;
+
+            core::nativeInit(kApplyAppearance);
+            core::nativePush64(p.a);
+            core::nativePush64(p.b);
+            core::nativePush64(g_pendingLook.req);
+            core::nativePush64(0);
+            core::nativePush64(g_cachedLookToken);
+            uint64_t applyTask = core::nativeCall()[0];
+
+            memset(g_pendingLook.holder, 0, sizeof(g_pendingLook.holder));
+            if (callPin(g_pendingLook.holder, applyTask)) {
+                g_pendingLook.phase  = LookPhase::Applying;
+                g_pendingLook.frames = 0;
+            } else {
+                N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
+                g_pendingLook.phase = LookPhase::Idle;
+                overlay::toast(std::string(g_pendingLook.zh ? "穿戴失败: " : "Apply failed: ") + g_pendingLook.label);
+            }
+        } else if (g_pendingLook.frames >= kMaxFrames) {
+            N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
+            g_pendingLook.phase = LookPhase::Idle;
+            overlay::toast(std::string(g_pendingLook.zh ? "服装加载超时: " : "Outfit load timed out: ") + g_pendingLook.label);
+        }
+    } else if (g_pendingLook.phase == LookPhase::Applying) {
+        g_pendingLook.frames++;
+        uint64_t at = resolveStrong(static_cast<uint32_t>(g_pendingLook.holder[0]));
+        uint64_t q[8] = {};
+        bool done = at && safeRead(at, q, sizeof(q)) && ((q[2] >> 16) & 0xFF) == 5;
+        if (done) {
+            callUnpin(g_pendingLook.holder);
+            N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
+            core::log("appearance: applied '%s' successfully", g_pendingLook.label.c_str());
+            overlay::toast(std::string(g_pendingLook.zh ? "已换装: " : "Equipped: ") + g_pendingLook.label);
+            g_pendingLook.phase = LookPhase::Idle;
+        } else if (g_pendingLook.frames >= kMaxFrames) {
+            N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
+            g_pendingLook.phase = LookPhase::Idle;
+            overlay::toast(std::string(g_pendingLook.zh ? "穿戴超时: " : "Outfit apply timed out: ") + g_pendingLook.label);
         }
     }
 }

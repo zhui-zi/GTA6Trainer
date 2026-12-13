@@ -124,7 +124,9 @@ enum class Page {
     SpawnVehCats,
     SpawnVehList,
     OutfitCats,
-    OutfitList,
+    OutfitPresets,
+    OutfitPieces,
+    OutfitRemove,
     Teleport,
     Landmarks,
     World,
@@ -506,8 +508,10 @@ std::string pageTitle(Page p) {
         case Page::Vehicle:      return L("载具选项", "Vehicle");
         case Page::SpawnVehCats: return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
         case Page::SpawnVehList: return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
-        case Page::OutfitCats:   return L("换装 — 警服与制服", "Outfits & Uniforms");
-        case Page::OutfitList:   return L(kOutfitCategories[g_outfitCatIdx].zh, kOutfitCategories[g_outfitCatIdx].en);
+        case Page::OutfitCats:    return L("主角换装 — 48套穿搭与装备", "Protagonist Wardrobe (48 Sets)");
+        case Page::OutfitPresets: return L(kOutfitPresetCategories[g_outfitCatIdx].zh, kOutfitPresetCategories[g_outfitCatIdx].en);
+        case Page::OutfitPieces:  return L("单件警用与战术装备", "Single Gear Pieces");
+        case Page::OutfitRemove:  return L("脱下部位 / 清空服装", "Remove Clothing Slots");
         case Page::Teleport:     return L("传送功能", "Teleport");
         case Page::Landmarks: return L("莱奥尼达热门地标", "Leonida Landmarks");
         case Page::World:     return L("世界与时间", "World & Time");
@@ -557,7 +561,7 @@ std::vector<MenuItem> buildItems(Page page) {
         addSub("武器与战斗",     "Weapons & Combat",  Page::Weapons);
         addSub("载具选项",       "Vehicle Options",   Page::Vehicle);
         addSub("刷出载具 (273款)","Spawn Vehicle (273)",Page::SpawnVehCats);
-        addSub("换装 / 警服制服 (39套)","Outfits & Uniforms (39)",Page::OutfitCats);
+        addSub("主角换装 (48套穿搭/装备)","Protagonist Wardrobe (48)",Page::OutfitCats);
         addSub("传送功能",       "Teleport",          Page::Teleport);
         addSub("世界与时间",     "World & Time",      Page::World);
         addSub("系统与状态",     "Settings & Status", Page::Settings);
@@ -732,38 +736,65 @@ std::vector<MenuItem> buildItems(Page page) {
             }, nullptr});
         }
     } else if (page == Page::OutfitCats) {
-        addAct("恢复原主角形象", "Back to Own Character", []() {
-            std::string err = spawn::restoreOwnPed(g_st.zh);
-            if (!err.empty()) {
-                overlay::toast(err);
-            } else {
-                overlay::toast(L("已恢复原主角形象", "Restored your own character"));
-            }
+        addAct("恢复换装前穿搭", "Restore Original Outfit", []() {
+            std::string err = spawn::restoreSavedLook(g_st.zh);
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("正在恢复原穿搭...", "Restoring original outfit..."));
         });
-        addInfo("状态 (需步行换装)", "Status (On Foot)",
-                spawn::isChangedPed() ? L("已换装", "Changed") : L("原主角", "Original"));
-        for (int i = 0; i < kOutfitCategoryCount; ++i) {
-            const auto& cat = kOutfitCategories[i];
+        addAct("手动保存当前穿搭", "Save Current Outfit", []() {
+            std::string err = spawn::saveCurrentLook(g_st.zh);
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("已保存当前穿搭", "Current outfit saved"));
+        });
+        for (int i = 0; i < kOutfitPresetCategoryCount; ++i) {
+            const auto& cat = kOutfitPresetCategories[i];
             std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(cat.count) + ")";
             items.push_back({label, ">", ItemKind::Submenu, false, [i]() {
                 g_outfitCatIdx = i;
-                openPage(Page::OutfitList);
+                openPage(Page::OutfitPresets);
             }, nullptr});
         }
-    } else if (page == Page::OutfitList) {
-        const auto& cat = kOutfitCategories[g_outfitCatIdx];
+        addSub("单件警用与战术装备 (24件)", "Single Gear Pieces (24)", Page::OutfitPieces);
+        addSub("脱下部位 / 清空服装", "Remove Clothing Slots", Page::OutfitRemove);
+        addInfo("原穿搭备份", "Saved Look Backup",
+                spawn::hasSavedLook() ? L("已备份", "Saved") : L("换装时自动备份", "Auto on first wear"));
+    } else if (page == Page::OutfitPresets) {
+        const auto& cat = kOutfitPresetCategories[g_outfitCatIdx];
         for (int i = 0; i < cat.count; ++i) {
-            const auto& m = cat.models[i];
-            std::string displayName = L(m.zh, m.en);
-            items.push_back({displayName, "", ItemKind::Action, false, [m, displayName]() {
-                std::string err = spawn::requestPedSwitch(m.key, displayName, g_st.zh);
-                if (!err.empty()) {
-                    overlay::toast(err);
-                } else {
-                    overlay::toast(std::string(L("正在换装: ", "Equipping: ")) + displayName);
-                }
+            const auto& set = cat.presets[i];
+            std::string label = L(set.zh, set.en);
+            items.push_back({label, "", ItemKind::Action, false, [set, label]() {
+                std::string err = spawn::applyGarments(set.items, set.count, label, true, g_st.zh);
+                if (!err.empty()) overlay::toast(err);
+                else overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
             }, nullptr});
         }
+    } else if (page == Page::OutfitPieces) {
+        for (int i = 0; i < kSinglePieceCount; ++i) {
+            const auto& piece = kSinglePieces[i];
+            std::string label = L(piece.zh, piece.en);
+            items.push_back({label, "", ItemKind::Action, false, [piece, label]() {
+                uint32_t item = piece.hash;
+                std::string err = spawn::applyGarments(&item, 1, label, false, g_st.zh);
+                if (!err.empty()) overlay::toast(err);
+                else overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
+            }, nullptr});
+        }
+    } else if (page == Page::OutfitRemove) {
+        for (int i = 0; i < kRemovableSlotCount; ++i) {
+            const auto& slot = kRemovableSlots[i];
+            std::string label = L(slot.zh, slot.en);
+            items.push_back({label, "", ItemKind::Action, false, [slot, label]() {
+                std::string err = spawn::removeClothingSlot(slot.slotHash, label, g_st.zh);
+                if (!err.empty()) overlay::toast(err);
+                else overlay::toast(std::string(L("正在脱下: ", "Removing: ")) + label);
+            }, nullptr});
+        }
+        addAct("清空全部服装 (仅留身体)", "Strip to Body Only", []() {
+            std::string err = spawn::stripToBody(g_st.zh);
+            if (!err.empty()) overlay::toast(err);
+            else overlay::toast(L("正在清空服装...", "Stripping clothing..."));
+        });
     } else if (page == Page::Teleport) {
         addAct("传送至地图标记点 (Waypoint)", "Teleport to Waypoint", []() {
             if (!N::IS_WAYPOINT_ACTIVE()) {
@@ -915,7 +946,7 @@ void handleMenuInput(const std::vector<MenuItem>& items) {
         if (g_page == Page::Landmarks) openPage(Page::Teleport);
         else if (g_page == Page::SpawnVehList) openPage(Page::SpawnVehCats);
         else if (g_page == Page::SpawnVehCats) openPage(Page::Main);
-        else if (g_page == Page::OutfitList) openPage(Page::OutfitCats);
+        else if (g_page == Page::OutfitPresets || g_page == Page::OutfitPieces || g_page == Page::OutfitRemove) openPage(Page::OutfitCats);
         else if (g_page == Page::OutfitCats) openPage(Page::Main);
         else if (g_page != Page::Main) openPage(Page::Main);
         else g_menuOpen = false;
