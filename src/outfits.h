@@ -106,7 +106,8 @@ inline constexpr uint32_t kSetHeist[] = {
 inline constexpr uint32_t kSetDetective[] = {
     0xE84696DEu,  // Badges Jungle Field Jacket (Faded Olive)
     0x840C8C50u,  // White Tank Top
-    0x03B49E0Fu,  // Police Duty Belt
+    0x3023C5CDu,  // Police Inner Earpiece
+    0x96BCBC6Au,  // Crowex Submerge Watch (Steel & Black)
     0x30860462u,  // Gold Aviator Sunglasses
     0x4F1FD997u,  // Slim Fit Jeans (Dark Faded Black)
     0xD7B65029u,  // Black Leather Logger Boots
@@ -146,7 +147,7 @@ inline constexpr OutfitPreset kPresetCat0[] = {
     {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)",   "Military Tactical Soldier", kSetSoldier,       7},
     {"丛林侦察狙击手 (奔尼帽+林地迷彩)",     "Jungle Recon Sniper",       kSetJungleSniper,  6},
     {"劫匪蒙面套装 (曲棍球面具+防弹衣)",     "Heist Masked Robber",       kSetHeist,         6},
-    {"便衣侦探套装 (野战夹克+警用腰带)",     "Undercover Detective",      kSetDetective,     6},
+    {"便衣侦探套装 (野战夹克+耳麦+墨镜)",     "Undercover Detective",      kSetDetective,     7},
     {"特勤防弹便衣 (黑防弹衣+黑战术裤)",     "Plainclothes Tactical",     kSetTacticalPlain, 6},
     {"军旅野战风衣 (迷彩军帽+卡其迷彩裤)",   "Army Field Windbreaker",    kSetArmyField,     5},
     {"黑衣武装保镖 (黑防弹衣+全黑护目镜)",   "Armored Black Bodyguard",   kSetBodyguard,     6},
