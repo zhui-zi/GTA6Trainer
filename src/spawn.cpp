@@ -26,6 +26,8 @@ constexpr uint64_t kApplyAppearance    = 0xCB938A84ADA7AA53ull;
 constexpr uint32_t kTaskGenericId      = 0x8000002Fu;
 constexpr uint32_t kLookTaskModIdx     = 0x0F80u;
 constexpr uint32_t kBaseVariantHash    = 0x44E21C90u;  // joaat("base")
+constexpr uint32_t kRolePoliceVehicles = 0x970DA494u;
+constexpr uint32_t kSetPolicePatrol    = 0xE7E465F8u;  // Trace-proven police Lowline/Montagne set
 constexpr int      kMaxFrames          = 300;
 constexpr int      kSettleFrames       = 60;
 
@@ -48,6 +50,7 @@ struct PendingVehSpawn {
     VehKind     kind      = VehKind::Ground;
     bool        warpInto  = true;
     bool        vehGod    = false;
+    bool        isPolice  = false;
     Vehicle     oldVehToDelete{};
     int         frames    = 0;
 };
@@ -73,6 +76,7 @@ struct PendingLook {
 std::vector<PendingVehSpawn> g_pendingVehs;
 std::vector<SettlingVehicle> g_settlingVehs;
 Vehicle                      g_lastSpawnedVeh{};
+Vehicle                      g_lastPoliceVeh{};
 
 PendingLook g_pendingLook;
 uint32_t    g_savedLookReq = 0;
@@ -421,8 +425,19 @@ bool hasSavedLook() {
     return g_hasSavedLook;
 }
 
-std::string requestVehicle(uint64_t modelKey, const std::string& label,
-                           VehKind kind, bool warpInto, bool replaceLast, bool vehGod) {
+bool isInSpawnedPoliceCar() {
+    if (!g_lastPoliceVeh.valid()) return false;
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return false;
+    Vehicle v = N::GET_VEHICLE_PED_IS_USING(p, FALSE);
+    return v.valid() && v == g_lastPoliceVeh;
+}
+
+namespace {
+
+std::string submitVehicleCreate(uint64_t modelKey, uint32_t popSet, uint32_t popEntry,
+                                const std::string& label, VehKind kind,
+                                bool warpInto, bool replaceLast, bool vehGod, bool isPolice) {
     if (!isAvailable()) return "Spawner patterns not ready";
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return "Player ped not ready";
@@ -438,6 +453,7 @@ std::string requestVehicle(uint64_t modelKey, const std::string& label,
             if (warpInto) deferredDelete = g_lastSpawnedVeh;
         } else {
             deleteVehicleSafe(g_lastSpawnedVeh);
+            if (g_lastPoliceVeh == g_lastSpawnedVeh) g_lastPoliceVeh = Vehicle{};
             g_lastSpawnedVeh = Vehicle{};
         }
     }
@@ -459,11 +475,24 @@ std::string requestVehicle(uint64_t modelKey, const std::string& label,
         N::CLEAR_AREA(pos, (kind == VehKind::LargeAircraft) ? 14.0f : 9.0f, 0);
     }
 
-    uint64_t cells[14] = {modelKey, 0, 0, 0xFFFFFFFF00000000ull};
-    memcpy(&cells[4], &pos, 12);
-    memcpy(&cells[6], &heading, 4);
-    cells[7]  = 0x10100;
-    cells[10] = 0xBF80000000000000ull;
+    uint8_t blk[96] = {};
+    auto put32 = [&](int off, uint32_t val) { memcpy(blk + off, &val, 4); };
+    memcpy(blk + 0x00, &modelKey, 8);
+    put32(0x08, popSet);
+    put32(0x1C, 0xFFFFFFFFu);
+    memcpy(blk + 0x20, &pos.x, 4);
+    memcpy(blk + 0x24, &pos.y, 4);
+    memcpy(blk + 0x28, &pos.z, 4);
+    memcpy(blk + 0x30, &heading, 4);
+    put32(0x38, 0x00010100u);
+    if (popSet != 0) {
+        put32(0x3C, popEntry);
+    }
+    put32(0x54, 0xBF800000u);  // -1.0f
+
+    uint64_t cells[14] = {};
+    memcpy(cells, blk, 96);
+    cells[12] = 0;
     cells[13] = g_cachedVehToken;
 
     core::nativeInit(kCreateVehicle);
@@ -475,15 +504,56 @@ std::string requestVehicle(uint64_t modelKey, const std::string& label,
     ps.kind           = kind;
     ps.warpInto       = warpInto;
     ps.vehGod         = vehGod;
+    ps.isPolice       = isPolice;
     ps.oldVehToDelete = deferredDelete;
     if (!callPin(ps.holder, task)) {
         return "Game returned no valid spawn task";
     }
 
     g_pendingVehs.push_back(std::move(ps));
-    core::log("spawn: requested vehicle '%s' (0x%016llX) at (%.1f, %.1f, %.1f)",
-              label.c_str(), static_cast<unsigned long long>(modelKey), pos.x, pos.y, pos.z);
+    core::log("spawn: requested vehicle '%s' (model=0x%016llX set=0x%08X entry=%u) at (%.1f, %.1f, %.1f)",
+              label.c_str(), static_cast<unsigned long long>(modelKey), popSet, popEntry, pos.x, pos.y, pos.z);
     return "";
+}
+
+}  // namespace
+
+std::string requestVehicle(uint64_t modelKey, const std::string& label,
+                           VehKind kind, bool warpInto, bool replaceLast, bool vehGod) {
+    return submitVehicleCreate(modelKey, 0, 0xFFFFFFFFu, label, kind, warpInto, replaceLast, vehGod, false);
+}
+
+std::string requestPoliceCar(bool useLocalJurisdiction, const std::string& label,
+                             bool warpInto, bool replaceLast, bool vehGod, bool zh) {
+    if (!isAvailable()) return zh ? "刷车模块未就绪" : "Spawner not ready";
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+
+    uint32_t popSet = kSetPolicePatrol;
+    if (useLocalJurisdiction) {
+        uint32_t jur = N::GET_PED_JURISDICTION(p);
+        uint32_t localSet = jur ? N::GET_JURISDICTION_VEHICLE_SET(jur, kRolePoliceVehicles) : 0;
+        core::log("spawn: police jurisdiction=0x%08X -> popSet=0x%08X", jur, localSet);
+        if (localSet != 0) popSet = localSet;
+    }
+
+    uint64_t modelKey = 0;
+    uint64_t entry64  = 0xFFFFFFFFull;
+    N::RESOLVE_VEHICLE_POP_SET(popSet, reinterpret_cast<Any>(&modelKey), reinterpret_cast<Any>(&entry64));
+
+    if ((modelKey == 0 || modelKey == ~0ull) && popSet != kSetPolicePatrol) {
+        popSet   = kSetPolicePatrol;
+        modelKey = 0;
+        entry64  = 0xFFFFFFFFull;
+        N::RESOLVE_VEHICLE_POP_SET(popSet, reinterpret_cast<Any>(&modelKey), reinterpret_cast<Any>(&entry64));
+    }
+
+    if (modelKey == 0 || modelKey == ~0ull) {
+        return zh ? "未能从当前辖区解析出警车模型" : "Failed to resolve police vehicle from population set";
+    }
+
+    return submitVehicleCreate(modelKey, popSet, static_cast<uint32_t>(entry64),
+                               label, VehKind::Ground, warpInto, replaceLast, vehGod, true);
 }
 
 std::string applyGarments(const uint32_t* items, int count, const std::string& label,
@@ -622,6 +692,11 @@ void tick(bool vehGod) {
                 memcpy(static_cast<void*>(&v), &q[5], sizeof(Vehicle));
                 if (v.valid()) {
                     N::SET_ENTITY_INVINCIBLE(v, TRUE);
+                    N::SET_VEHICLE_IS_STOLEN(v, FALSE);
+                    if (it->isPolice) {
+                        N::SET_VEHICLE_INFLUENCES_WANTED_LEVEL(v, FALSE);
+                        g_lastPoliceVeh = v;
+                    }
                     if (it->kind != VehKind::Boat) {
                         N::SET_VEHICLE_ON_GROUND_PROPERLY(v, FALSE, 0, FALSE);
                     }

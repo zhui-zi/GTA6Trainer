@@ -21,6 +21,14 @@ bool isAvailable();
 std::string requestVehicle(uint64_t modelKey, const std::string& label,
                            VehKind kind, bool warpInto, bool replaceLast, bool vehGod);
 
+// Spawns an authentic police vehicle (with working lightbar, siren, and livery) using
+// the game's police population sets (local jurisdiction or fallback patrol set).
+std::string requestPoliceCar(bool useLocalJurisdiction, const std::string& label,
+                             bool warpInto, bool replaceLast, bool vehGod, bool zh);
+
+// Returns true if the player is currently driving a trainer-spawned police vehicle.
+bool isInSpawnedPoliceCar();
+
 // Applies one or more garment item hashes directly onto the current protagonist ped
 // via the game's Appearance Request pipeline (no ped model swap).
 // If cleanStart is true, starts from body-only capture (keeps face/hair/body, clears old clothes).

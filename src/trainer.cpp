@@ -93,11 +93,18 @@ struct State {
     bool  explosiveAmmo  = false;
     bool  pedsFlee       = false;
 
-    bool  vehGod         = false;
-    bool  seatbelt       = false;
-    bool  warpIntoVeh    = true;
-    bool  replaceLastVeh = true;
-    int   vehPowerIdx    = 0;
+    bool  vehGod             = false;
+    bool  seatbelt           = false;
+    bool  warpIntoVeh        = true;
+    bool  replaceLastVeh     = true;
+    bool  policeCarNoWanted  = true;
+    int   vehPowerIdx        = 0;
+
+    bool  policeDuty         = false;
+    int   dutyUniformIdx     = 0;
+    bool  sirenNoDriver      = false;
+    bool  sirenMuted         = false;
+    bool  forceSirenTraffic  = false;
 
     bool  pauseClock     = false;
     int   weatherIdx     = 0;
@@ -127,6 +134,7 @@ enum class Page {
     OutfitPresets,
     OutfitPieces,
     OutfitRemove,
+    PoliceDuty,
     Teleport,
     Landmarks,
     World,
@@ -140,9 +148,10 @@ int   g_vehCatIdx    = 0;
 int   g_outfitCatIdx = 0;
 int   g_sel          = 0;
 int   g_scroll     = 0;
-bool  g_wasNoclip  = false;
-bool  g_wasInvis   = false;
-bool  g_wasGod     = false;
+bool  g_wasNoclip         = false;
+bool  g_wasInvis          = false;
+bool  g_wasGod            = false;
+bool  g_wasPoliceNoWanted = false;
 
 constexpr int kMaxVisibleRows = 11;
 
@@ -154,24 +163,39 @@ std::wstring configPath() {
     return core::dataDir() + L"\\config.ini";
 }
 
-void saveConfig() {
+void saveConfig(bool showToast = false) {
     std::ofstream f(configPath().c_str(), std::ios::out | std::ios::trunc);
     if (!f) return;
     f << "zh=" << (g_st.zh ? 1 : 0) << "\n";
     f << "godMode=" << (g_st.godMode ? 1 : 0) << "\n";
     f << "neverWanted=" << (g_st.neverWanted ? 1 : 0) << "\n";
     f << "policeIgnore=" << (g_st.policeIgnore ? 1 : 0) << "\n";
+    f << "everyoneIgnore=" << (g_st.everyoneIgnore ? 1 : 0) << "\n";
     f << "noRagdoll=" << (g_st.noRagdoll ? 1 : 0) << "\n";
+    f << "autoRefillCash=" << (g_st.autoRefillCash ? 1 : 0) << "\n";
+    f << "moveRateIdx=" << g_st.moveRateIdx << "\n";
+    f << "gravityLevel=" << g_st.gravityLevel << "\n";
     f << "infAmmo=" << (g_st.infAmmo ? 1 : 0) << "\n";
+    f << "explosiveAmmo=" << (g_st.explosiveAmmo ? 1 : 0) << "\n";
+    f << "pedsFlee=" << (g_st.pedsFlee ? 1 : 0) << "\n";
     f << "vehGod=" << (g_st.vehGod ? 1 : 0) << "\n";
     f << "seatbelt=" << (g_st.seatbelt ? 1 : 0) << "\n";
-    f << "autoRefillCash=" << (g_st.autoRefillCash ? 1 : 0) << "\n";
+    f << "warpIntoVeh=" << (g_st.warpIntoVeh ? 1 : 0) << "\n";
+    f << "replaceLastVeh=" << (g_st.replaceLastVeh ? 1 : 0) << "\n";
+    f << "policeCarNoWanted=" << (g_st.policeCarNoWanted ? 1 : 0) << "\n";
+    f << "vehPowerIdx=" << g_st.vehPowerIdx << "\n";
+    f << "noTraffic=" << (g_st.noTraffic ? 1 : 0) << "\n";
+    f << "noPeds=" << (g_st.noPeds ? 1 : 0) << "\n";
+    f << "dutyUniformIdx=" << g_st.dutyUniformIdx << "\n";
+    f << "sirenNoDriver=" << (g_st.sirenNoDriver ? 1 : 0) << "\n";
+    f << "sirenMuted=" << (g_st.sirenMuted ? 1 : 0) << "\n";
+    f << "forceSirenTraffic=" << (g_st.forceSirenTraffic ? 1 : 0) << "\n";
     for (int i = 0; i < 3; ++i) {
         if (g_st.slots[i].valid) {
             f << "slot" << i << "=" << g_st.slots[i].x << " " << g_st.slots[i].y << " " << g_st.slots[i].z << "\n";
         }
     }
-    overlay::toast(L("配置已保存", "Configuration saved"));
+    if (showToast) overlay::toast(L("配置已保存", "Configuration saved"));
 }
 
 void loadConfig() {
@@ -179,6 +203,7 @@ void loadConfig() {
     if (!f) return;
     std::string line;
     while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         auto eq = line.find('=');
         if (eq == std::string::npos) continue;
         std::string k = line.substr(0, eq);
@@ -187,11 +212,26 @@ void loadConfig() {
         else if (k == "godMode") g_st.godMode = (v == "1");
         else if (k == "neverWanted") g_st.neverWanted = (v == "1");
         else if (k == "policeIgnore") g_st.policeIgnore = (v == "1");
+        else if (k == "everyoneIgnore") g_st.everyoneIgnore = (v == "1");
         else if (k == "noRagdoll") g_st.noRagdoll = (v == "1");
+        else if (k == "autoRefillCash") g_st.autoRefillCash = (v == "1");
+        else if (k == "moveRateIdx") g_st.moveRateIdx = std::clamp(std::atoi(v.c_str()), 0, 4);
+        else if (k == "gravityLevel") g_st.gravityLevel = std::clamp(std::atoi(v.c_str()), 0, 3);
         else if (k == "infAmmo") g_st.infAmmo = (v == "1");
+        else if (k == "explosiveAmmo") g_st.explosiveAmmo = (v == "1");
+        else if (k == "pedsFlee") g_st.pedsFlee = (v == "1");
         else if (k == "vehGod") g_st.vehGod = (v == "1");
         else if (k == "seatbelt") g_st.seatbelt = (v == "1");
-        else if (k == "autoRefillCash") g_st.autoRefillCash = (v == "1");
+        else if (k == "warpIntoVeh") g_st.warpIntoVeh = (v != "0");
+        else if (k == "replaceLastVeh") g_st.replaceLastVeh = (v != "0");
+        else if (k == "policeCarNoWanted") g_st.policeCarNoWanted = (v != "0");
+        else if (k == "vehPowerIdx") g_st.vehPowerIdx = std::clamp(std::atoi(v.c_str()), 0, 4);
+        else if (k == "noTraffic") g_st.noTraffic = (v == "1");
+        else if (k == "noPeds") g_st.noPeds = (v == "1");
+        else if (k == "dutyUniformIdx") g_st.dutyUniformIdx = std::clamp(std::atoi(v.c_str()), 0, 4);
+        else if (k == "sirenNoDriver") g_st.sirenNoDriver = (v == "1");
+        else if (k == "sirenMuted") g_st.sirenMuted = (v == "1");
+        else if (k == "forceSirenTraffic") g_st.forceSirenTraffic = (v == "1");
         else if (k.rfind("slot", 0) == 0 && k.size() == 5) {
             int idx = k[4] - '0';
             if (idx >= 0 && idx < 3) {
@@ -326,6 +366,52 @@ void boostVehicle() {
     overlay::toast(L("氮气推进!", "Nitro Boost!"));
 }
 
+constexpr Hash kGroupCop    = 0xA49E591Cu;
+constexpr Hash kGroupPlayer = 0x6F0783F5u;
+constexpr int  kRelRespect  = 1;
+constexpr int  kRelNeutral  = 3;
+
+// Maps dutyUniformIdx (0..4) to kPresetCat0 indices:
+// 0: VCPD Slim Patrol, 1: Highway Trooper, 2: Tactical Duty Officer, 3: SWAT, 4: Undercover Detective
+constexpr int kDutyUniformMap[] = {0, 1, 2, 3, 7};
+
+void equipDutyUniform() {
+    int idx = kDutyUniformMap[std::clamp(g_st.dutyUniformIdx, 0, 4)];
+    const auto& set = kPresetCat0[idx];
+    std::string label = L(set.zh, set.en);
+    std::string err = spawn::applyGarments(set.items, set.count, label, true, g_st.zh);
+    if (!err.empty()) overlay::toast(err);
+}
+
+void setPoliceDuty(bool on) {
+    g_st.policeDuty = on;
+    Ped p = N::PLAYER_PED_ID();
+    if (on) {
+        N::SET_RELATIONSHIP_BETWEEN_GROUPS(kRelRespect, kGroupCop, kGroupPlayer);
+        N::SET_RELATIONSHIP_BETWEEN_GROUPS(kRelRespect, kGroupPlayer, kGroupCop);
+        if (p.valid()) {
+            N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
+            N::SET_POLICE_IGNORE_PLAYER(p, TRUE);
+            N::CLEAR_PLAYER_WANTED_LEVEL(p);
+        }
+        equipDutyUniform();
+        spawn::requestPoliceCar(true, L("执勤警车", "Duty Police Car"),
+                                g_st.warpIntoVeh, g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+        overlay::toast(L("已开启警察执勤：修身警服 + 真警车 + 全程免通缉", "Police Duty ON: Uniform + Cruiser + No Wanted"));
+    } else {
+        N::SET_RELATIONSHIP_BETWEEN_GROUPS(kRelNeutral, kGroupCop, kGroupPlayer);
+        N::SET_RELATIONSHIP_BETWEEN_GROUPS(kRelNeutral, kGroupPlayer, kGroupCop);
+        if (p.valid()) {
+            if (!g_st.neverWanted) N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
+            if (!g_st.policeIgnore) N::SET_POLICE_IGNORE_PLAYER(p, FALSE);
+        }
+        if (spawn::hasSavedLook()) {
+            spawn::restoreSavedLook(g_st.zh);
+        }
+        overlay::toast(L("已结束警察执勤，恢复平民身份", "Police Duty OFF: Returned to civilian"));
+    }
+}
+
 void applyWeather(int idx) {
     int count = static_cast<int>(sizeof(kWeathers) / sizeof(kWeathers[0]));
     if (idx < 0) idx = count - 1;
@@ -388,6 +474,17 @@ void tickContinuousFeatures() {
     if (g_st.neverWanted) {
         N::SET_MAX_WANTED_LEVEL(0);
         if (N::GET_PLAYER_WANTED_LEVEL(p) > 0) N::CLEAR_PLAYER_WANTED_LEVEL(p);
+    }
+
+    if (g_st.policeDuty || (g_st.policeCarNoWanted && spawn::isInSpawnedPoliceCar())) {
+        N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
+        N::SET_POLICE_IGNORE_PLAYER(p, TRUE);
+        if (N::GET_PLAYER_WANTED_LEVEL(p) > 0) N::CLEAR_PLAYER_WANTED_LEVEL(p);
+        g_wasPoliceNoWanted = true;
+    } else if (g_wasPoliceNoWanted) {
+        if (!g_st.neverWanted) N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
+        if (!g_st.policeIgnore) N::SET_POLICE_IGNORE_PLAYER(p, FALSE);
+        g_wasPoliceNoWanted = false;
     }
 
     if (g_st.policeIgnore)   N::SET_POLICE_IGNORE_PLAYER(p, TRUE);
@@ -454,6 +551,9 @@ void tickContinuousFeatures() {
         if (g_st.vehPowerIdx > 0) {
             N::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kVehPowers[g_st.vehPowerIdx]);
         }
+        if (g_st.sirenNoDriver)     N::SET_SIREN_WITH_NO_DRIVER(v, TRUE);
+        if (g_st.sirenMuted)        N::SET_VEHICLE_HAS_MUTED_SIRENS(v, TRUE);
+        if (g_st.forceSirenTraffic) N::SET_VEHICLE_ACT_AS_IF_HAS_SIREN_ON(v, TRUE);
     }
 
     if (g_st.noTraffic) {
@@ -508,10 +608,11 @@ std::string pageTitle(Page p) {
         case Page::Vehicle:      return L("载具选项", "Vehicle");
         case Page::SpawnVehCats: return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
         case Page::SpawnVehList: return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
-        case Page::OutfitCats:    return L("主角换装 — 48套穿搭与装备", "Protagonist Wardrobe (48 Sets)");
+        case Page::OutfitCats:    return L("主角换装 — 62套穿搭与装备", "Protagonist Wardrobe (62 Sets)");
         case Page::OutfitPresets: return L(kOutfitPresetCategories[g_outfitCatIdx].zh, kOutfitPresetCategories[g_outfitCatIdx].en);
         case Page::OutfitPieces:  return L("单件警用与战术装备", "Single Gear Pieces");
         case Page::OutfitRemove:  return L("脱下部位 / 清空服装", "Remove Clothing Slots");
+        case Page::PoliceDuty:    return L("扮演警察 — 警察执勤模式", "Police Duty Roleplay");
         case Page::Teleport:     return L("传送功能", "Teleport");
         case Page::Landmarks: return L("莱奥尼达热门地标", "Leonida Landmarks");
         case Page::World:     return L("世界与时间", "World & Time");
@@ -533,10 +634,12 @@ std::vector<MenuItem> buildItems(Page page) {
                          [&flag, onChanged]() {
                              flag = !flag;
                              if (onChanged) onChanged(flag);
+                             saveConfig(false);
                          },
                          [&flag, onChanged](int) {
                              flag = !flag;
                              if (onChanged) onChanged(flag);
+                             saveConfig(false);
                          }});
     };
     auto addChoice = [&](const char* zh, const char* en, std::string val,
@@ -561,7 +664,8 @@ std::vector<MenuItem> buildItems(Page page) {
         addSub("武器与战斗",     "Weapons & Combat",  Page::Weapons);
         addSub("载具选项",       "Vehicle Options",   Page::Vehicle);
         addSub("刷出载具 (273款)","Spawn Vehicle (273)",Page::SpawnVehCats);
-        addSub("主角换装 (48套穿搭/装备)","Protagonist Wardrobe (48)",Page::OutfitCats);
+        addSub("扮演警察 / 执勤模式","Police Duty Roleplay",Page::PoliceDuty);
+        addSub("主角换装 (62套穿搭/装备)","Protagonist Wardrobe (62)",Page::OutfitCats);
         addSub("传送功能",       "Teleport",          Page::Teleport);
         addSub("世界与时间",     "World & Time",      Page::World);
         addSub("系统与状态",     "Settings & Status", Page::Settings);
@@ -630,6 +734,7 @@ std::vector<MenuItem> buildItems(Page page) {
                 g_st.moveRateIdx = (g_st.moveRateIdx + dir + cnt) % cnt;
                 Ped p = N::PLAYER_PED_ID();
                 if (p.valid()) N::SET_PED_MOVE_RATE_OVERRIDE(p, kMoveRates[g_st.moveRateIdx]);
+                saveConfig(false);
             });
         }
         addTog("自由穿墙飞行 (WASD/Space/Ctrl)", "Noclip (WASD/Space/Ctrl)", g_st.noclip);
@@ -639,6 +744,7 @@ std::vector<MenuItem> buildItems(Page page) {
             addChoice("重力等级", "Gravity Level", L(kGravZh[g_st.gravityLevel], kGravEn[g_st.gravityLevel]), [](int dir) {
                 g_st.gravityLevel = (g_st.gravityLevel + dir + 4) % 4;
                 N::SET_GRAVITY_LEVEL(g_st.gravityLevel);
+                saveConfig(false);
             });
         }
     } else if (page == Page::Weapons) {
@@ -677,6 +783,7 @@ std::vector<MenuItem> buildItems(Page page) {
                 Ped p = N::PLAYER_PED_ID();
                 Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
                 if (v.valid()) N::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kVehPowers[g_st.vehPowerIdx]);
+                saveConfig(false);
             });
         }
         addTog("安全带 (防甩出车外)", "Seatbelt (No Eject)", g_st.seatbelt, [](bool on) {
@@ -710,6 +817,21 @@ std::vector<MenuItem> buildItems(Page page) {
             }
         });
     } else if (page == Page::SpawnVehCats) {
+        addAct("★ 刷出当前辖区真警车 (带警灯警笛)", "★ Spawn Local Police Cruiser", []() {
+            std::string label = L("当前辖区警车", "Local Police Cruiser");
+            std::string err = spawn::requestPoliceCar(true, label, g_st.warpIntoVeh,
+                                                      g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+            if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
+            else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
+        });
+        addAct("★ 刷出巡逻警车 (洛莱恩/蒙塔涅)", "★ Spawn Patrol Police Car", []() {
+            std::string label = L("巡逻警车", "Patrol Police Car");
+            std::string err = spawn::requestPoliceCar(false, label, g_st.warpIntoVeh,
+                                                      g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+            if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
+            else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
+        });
+        addTog("开警车不被通缉 (自动免通缉)", "No Wanted in Spawned Police Car", g_st.policeCarNoWanted);
         addTog("刷出后自动上车", "Warp Into Spawned Vehicle", g_st.warpIntoVeh);
         addTog("刷出时替换上一辆 (防重叠爆炸)", "Replace Previous Spawned Veh", g_st.replaceLastVeh);
         for (int i = 0; i < kVehCategoryCount; ++i) {
@@ -721,6 +843,22 @@ std::vector<MenuItem> buildItems(Page page) {
             }, nullptr});
         }
     } else if (page == Page::SpawnVehList) {
+        if (g_vehCatIdx == 11) {
+            addAct("★ 当前辖区官方真警车 (带警灯警笛)", "★ Local Official Police Cruiser", []() {
+                std::string label = L("当前辖区警车", "Local Police Cruiser");
+                std::string err = spawn::requestPoliceCar(true, label, g_st.warpIntoVeh,
+                                                          g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+                if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
+                else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
+            });
+            addAct("★ 巡逻警车 (洛莱恩/蒙塔涅警车)", "★ Patrol Police Car", []() {
+                std::string label = L("巡逻警车", "Patrol Police Car");
+                std::string err = spawn::requestPoliceCar(false, label, g_st.warpIntoVeh,
+                                                          g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+                if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
+                else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
+            });
+        }
         const auto& cat = kVehCategories[g_vehCatIdx];
         for (int i = 0; i < cat.count; ++i) {
             const auto& m = cat.models[i];
@@ -795,6 +933,55 @@ std::vector<MenuItem> buildItems(Page page) {
             if (!err.empty()) overlay::toast(err);
             else overlay::toast(L("正在清空服装...", "Stripping clothing..."));
         });
+    } else if (page == Page::PoliceDuty) {
+        addTog("★ 警察执勤模式 (穿警服+刷警车+免通缉)", "★ Police Duty Mode (On/Off)", g_st.policeDuty,
+               [](bool on) { setPoliceDuty(on); });
+        {
+            static const char* kDutyZh[] = {"VCPD修身巡警", "高速州警修身", "黑色战术警官", "SWAT重装特警", "便衣侦探"};
+            static const char* kDutyEn[] = {"VCPD Slim", "Highway Trooper", "Tactical Cop", "SWAT Heavy", "Detective"};
+            addChoice("执勤制服款式 (按Enter立即穿戴)", "Duty Uniform (Enter to Wear)",
+                      L(kDutyZh[g_st.dutyUniformIdx], kDutyEn[g_st.dutyUniformIdx]),
+                      [](int dir) { g_st.dutyUniformIdx = (g_st.dutyUniformIdx + dir + 5) % 5; saveConfig(false); },
+                      []() { equipDutyUniform(); });
+        }
+        addAct("召唤当前辖区执勤警车 (带警灯警笛)", "Call Local Duty Police Cruiser", []() {
+            std::string label = L("当前辖区警车", "Local Police Cruiser");
+            std::string err = spawn::requestPoliceCar(true, label, g_st.warpIntoVeh,
+                                                      g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+            if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
+            else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
+        });
+        addAct("召唤巡逻警车 (洛莱恩/蒙塔涅)", "Call Patrol Police Car", []() {
+            std::string label = L("巡逻警车", "Patrol Police Car");
+            std::string err = spawn::requestPoliceCar(false, label, g_st.warpIntoVeh,
+                                                      g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+            if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
+            else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
+        });
+        addAct("召唤警用直升机 (警用小蛮牛)", "Call Police Maverick Heli", []() {
+            std::string label = L("警用小蛮牛直升机", "Police Maverick");
+            std::string err = spawn::requestVehicle(0x58FC7079F9A30ABAull, label, spawn::VehKind::Aircraft,
+                                                    g_st.warpIntoVeh, g_st.replaceLastVeh, g_st.vehGod);
+            if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
+            else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
+        });
+        addTog("下车保持警灯常亮", "Keep Siren On Without Driver", g_st.sirenNoDriver, [](bool on) {
+            Ped p = N::PLAYER_PED_ID();
+            Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
+            if (v.valid()) N::SET_SIREN_WITH_NO_DRIVER(v, on ? TRUE : FALSE);
+        });
+        addTog("静音警笛 (仅闪警灯不吵)", "Mute Siren Audio (Lights Only)", g_st.sirenMuted, [](bool on) {
+            Ped p = N::PLAYER_PED_ID();
+            Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
+            if (v.valid()) N::SET_VEHICLE_HAS_MUTED_SIRENS(v, on ? TRUE : FALSE);
+        });
+        addTog("强制交通车辆避让警笛", "Force Traffic Yield to Siren", g_st.forceSirenTraffic, [](bool on) {
+            Ped p = N::PLAYER_PED_ID();
+            Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
+            if (v.valid()) N::SET_VEHICLE_ACT_AS_IF_HAS_SIREN_ON(v, on ? TRUE : FALSE);
+        });
+        addAct("补满生命与护甲状态", "Refill Health & Vitals", healPlayer);
+        addAct("结束执勤并恢复原穿搭", "End Duty & Restore Civilian Look", []() { setPoliceDuty(false); });
     } else if (page == Page::Teleport) {
         addAct("传送至地图标记点 (Waypoint)", "Teleport to Waypoint", []() {
             if (!N::IS_WAYPOINT_ACTIVE()) {
@@ -890,8 +1077,8 @@ std::vector<MenuItem> buildItems(Page page) {
         });
     } else if (page == Page::Settings) {
         addChoice("界面语言 / Language", "Language / 界面语言", g_st.zh ? "简体中文" : "English",
-                  [](int) { g_st.zh = !g_st.zh; });
-        addAct("保存当前配置", "Save Config", saveConfig);
+                  [](int) { g_st.zh = !g_st.zh; saveConfig(false); });
+        addAct("保存当前配置", "Save Config", []() { saveConfig(true); });
         addInfo("兼容运行层", "Runner Layer", core::layerName());
         addInfo("已绑定原生函数", "Bound Natives", std::to_string(core::nativeCount()));
         {

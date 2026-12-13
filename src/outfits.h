@@ -32,14 +32,36 @@ struct ClothingSlot {
 // Blazers/jackets are paired with sleeveless inner tanks to prevent sleeve clipping.
 
 // ============================================================================
-// Category 0: Law Enforcement & Tactical (9 sets)
+// Category 0: Law Enforcement & Tactical (11 sets)
 // ============================================================================
 inline constexpr uint32_t kSetPolice[] = {
     0xC8D69F59u,  // Police Uniform Cap
     0x03B49E0Fu,  // Police Duty Belt
     0x3023C5CDu,  // Police Inner Earpiece
-    0x47B41AF7u,  // Muted Blue Long Sleeve Shirt
-    0xAEB810C7u,  // Slim Classic Cargos (Dark Blue)
+    0x30860462u,  // Gold Aviator Sunglasses
+    0xFFBEEE93u,  // Slim Fit Long Sleeve Shirt (Midnight Blue)
+    0x820C4204u,  // Slim Stretch Chinos (Dark Blue)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kSetHighwayCop[] = {
+    0xC8D69F59u,  // Police Uniform Cap
+    0x03B49E0Fu,  // Police Duty Belt
+    0x3023C5CDu,  // Police Inner Earpiece
+    0xF9F575BDu,  // Silver Mirrored Aviators
+    0x735AD275u,  // Slim Fit Long Sleeve Shirt (Icy Blue)
+    0x7F78BCDDu,  // Slim Stretch Chinos (Black)
+    0xD7B65029u,  // Ankle Cushion Logger Boots (Black Leather)
+};
+
+inline constexpr uint32_t kSetTacticalCop[] = {
+    0xBC75E802u,  // Slim Fit Long Sleeve Shirt (Black)
+    0x63EEBFA8u,  // Black Body Armor
+    0x03B49E0Fu,  // Police Duty Belt
+    0x89174C8Cu,  // Tactical Gloves
+    0x67BE753Au,  // Shield Aviators (Black & Black)
+    0x3023C5CDu,  // Police Inner Earpiece
+    0x7F78BCDDu,  // Slim Stretch Chinos (Black)
     0xC906E1C8u,  // Lightweight Tactical Boots (Black)
 };
 
@@ -117,15 +139,17 @@ inline constexpr uint32_t kSetBodyguard[] = {
 };
 
 inline constexpr OutfitPreset kPresetCat0[] = {
-    {"警服套装 (大檐警帽+腰带+深蓝裤)",    "VCPD Police Uniform",       kSetPolice,        6},
-    {"SWAT 重装特警 (护甲+护臂+护膝裤)",   "SWAT Heavy Tactical",       kSetSwat,          7},
-    {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)", "Military Tactical Soldier", kSetSoldier,       7},
-    {"丛林侦察狙击手 (奔尼帽+林地迷彩)",   "Jungle Recon Sniper",       kSetJungleSniper,  6},
-    {"劫匪蒙面套装 (曲棍球面具+防弹衣)",   "Heist Masked Robber",       kSetHeist,         6},
-    {"便衣侦探套装 (野战夹克+警用腰带)",   "Undercover Detective",      kSetDetective,     6},
-    {"特勤防弹便衣 (黑防弹衣+黑战术裤)",   "Plainclothes Tactical",     kSetTacticalPlain, 6},
-    {"军旅野战风衣 (迷彩军帽+卡其迷彩裤)", "Army Field Windbreaker",    kSetArmyField,     5},
-    {"黑衣武装保镖 (黑防弹衣+全黑护目镜)", "Armored Black Bodyguard",   kSetBodyguard,     6},
+    {"VCPD 修身巡警 (午夜蓝修身+墨镜+腰带)", "VCPD Slim Patrol Officer",  kSetPolice,        7},
+    {"高速州警修身制服 (冰蓝衬衫+黑修身裤)", "Highway Trooper (Slim)",    kSetHighwayCop,    7},
+    {"VCPD 黑色战术警官 (黑修身+防弹衣+腰带)","VCPD Tactical Duty Officer",kSetTacticalCop,   8},
+    {"SWAT 重装特警 (护甲+护臂+护膝裤)",     "SWAT Heavy Tactical",       kSetSwat,          7},
+    {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)",   "Military Tactical Soldier", kSetSoldier,       7},
+    {"丛林侦察狙击手 (奔尼帽+林地迷彩)",     "Jungle Recon Sniper",       kSetJungleSniper,  6},
+    {"劫匪蒙面套装 (曲棍球面具+防弹衣)",     "Heist Masked Robber",       kSetHeist,         6},
+    {"便衣侦探套装 (野战夹克+警用腰带)",     "Undercover Detective",      kSetDetective,     6},
+    {"特勤防弹便衣 (黑防弹衣+黑战术裤)",     "Plainclothes Tactical",     kSetTacticalPlain, 6},
+    {"军旅野战风衣 (迷彩军帽+卡其迷彩裤)",   "Army Field Windbreaker",    kSetArmyField,     5},
+    {"黑衣武装保镖 (黑防弹衣+全黑护目镜)",   "Armored Black Bodyguard",   kSetBodyguard,     6},
 };
 
 // ============================================================================
@@ -486,15 +510,116 @@ inline constexpr OutfitPreset kPresetCat4[] = {
     {"红色工装连体服 (消防帽+红色连体服)",  "Red Utility Coveralls",    kSetCoveralls,    3},
 };
 
+// ============================================================================
+// Category 5: Swimwear, Shirtless & Fun Styles (12 sets)
+// ============================================================================
+inline constexpr uint32_t kSetBriefsOnly[] = {
+    0x8211522Fu,  // Meat Shield Briefs (Emerald Green) — briefs only, barefoot
+};
+
+inline constexpr uint32_t kSetBriefsBeach[] = {
+    0x8211522Fu,  // Meat Shield Briefs (Emerald Green)
+    0x30860462u,  // Gold Aviator Sunglasses
+    0x7394658Eu,  // Classic Cuban Chain (Gold)
+    0x0E0CF685u,  // Eris Basics Slides (Black)
+};
+
+inline constexpr uint32_t kSetShowerTowel[] = {
+    0x4A19048Du,  // Bath Towel (White)
+    0xFB01506Eu,  // Eris Basics Slides (White & Black)
+};
+
+inline constexpr uint32_t kSetLeopardSwim[] = {
+    0x6A0EF0C7u,  // Short Swim Shorts (Leopard Print)
+    0x7394658Eu,  // Classic Cuban Chain (Gold)
+    0x30860462u,  // Gold Aviator Sunglasses
+    0x7BA2CEA2u,  // Double Strap Sandals (Warm Brown Leather)
+};
+
+inline constexpr uint32_t kSetTigerSwim[] = {
+    0xF3922468u,  // Santo Capra Swim Shorts (Black & Gold Tiger Print)
+    0x7394658Eu,  // Classic Cuban Chain (Gold)
+    0x3CA00518u,  // Crowex Octane Watch (Gold & Green)
+    0xB0EABC2Au,  // Eris Basics Slides (Black Leather)
+};
+
+inline constexpr uint32_t kSetBlueSwim[] = {
+    0x6068DD7Bu,  // Short Swim Shorts (Blue Ombre)
+    0xF9F575BDu,  // Silver Mirrored Aviators
+    0x4B2AFBBAu,  // Classic Foam Slides (Deep Blue)
+};
+
+inline constexpr uint32_t kSetLuchador[] = {
+    0x58CCE181u,  // Luchador Mask (Navy, Red & Silver)
+    0x6D8E6665u,  // Vice City Narcos Shorts (Neon Pink)
+    0x35E0E108u,  // Canvas Low Tops (White & Black)
+};
+
+inline constexpr uint32_t kSetGymShirtless[] = {
+    0x2546D5D7u,  // Eris Elite Shorts (Black Mesh & White Logo)
+    0x60DEC023u,  // Classic Cuban Chain (Silver)
+    0x3616C698u,  // Eris Basics Slides (Black & White)
+};
+
+inline constexpr uint32_t kSetCowboy[] = {
+    0x1321EB02u,  // Cowboy Hat (Gator Skin)
+    0x7B4B0B44u,  // Old Flannel Shirt (Red & Blue Plaid)
+    0x22E2568Eu,  // Distressed Slim Fit Jeans (Raw Indigo)
+    0xBA5B341Fu,  // Crocodile Work Boots (Chestnut)
+};
+
+inline constexpr uint32_t kSetRapperBling[] = {
+    0x65DFE328u,  // Rib Knit Polo Shirt (Black & Gold Geo Collar)
+    0x7394658Eu,  // Classic Cuban Chain (Gold)
+    0x3CA00518u,  // Crowex Octane Watch (Gold & Green)
+    0x3FC7A60Fu,  // Full Grill Set (Gold & Diamond Bejeweled)
+    0x7F78BCDDu,  // Slim Stretch Chinos (Black)
+    0x11EB277Eu,  // Horsebit Loafers (Black Leather & Gold)
+};
+
+inline constexpr uint32_t kSetProRacer[] = {
+    0xB0BAB3F2u,  // Sponsor Racer Jacket (Red & White)
+    0x840C8C50u,  // White Tank Top
+    0x0FBC8536u,  // Sport Motorcycle Helmet (White)
+    0xD63D6549u,  // Mayhem Racing Gloves
+    0x08E4B12Cu,  // Worn Leather Jeans (Black)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kSetSkiMaskHeist[] = {
+    0xBD62256Eu,  // Hoxxoh Ski Mask (Black & White)
+    0x2EB4CF52u,  // Quarter Zip Tactical Shirt (Gray Camo)
+    0x63EEBFA8u,  // Black Body Armor
+    0x89174C8Cu,  // Tactical Gloves
+    0x7DCFB6C3u,  // Slim Classic Cargos (Black Contrast Stitch)
+    0xC906E1C8u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr OutfitPreset kPresetCat5[] = {
+    {"纯三角泳裤 (仅穿三角泳裤/赤膊光脚)", "Swim Briefs Only (Barefoot)", kSetBriefsOnly,   1},
+    {"三角泳裤海滩型男 (三角裤+金链+拖鞋)","Swim Briefs & Slides",        kSetBriefsBeach,  4},
+    {"刚洗完澡 (只围白色浴巾+拖鞋)",       "White Bath Towel & Slides",   kSetShowerTowel,  2},
+    {"赤膊豹纹泳裤 (豹纹短泳裤+金链+凉鞋)","Leopard Swim Shorts",         kSetLeopardSwim,  4},
+    {"赤膊黑金虎纹泳裤 (虎纹泳裤+金表拖鞋)","Black & Gold Tiger Swim",    kSetTigerSwim,    4},
+    {"赤膊渐变蓝泳裤 (蓝泳裤+银墨镜+拖鞋)","Blue Ombre Swim Shorts",      kSetBlueSwim,     3},
+    {"墨西哥蒙面摔角手 (赤膊+摔角面具)",   "Shirtless Luchador",          kSetLuchador,     3},
+    {"健身房赤膊猛男 (网眼运动短裤+拖鞋)", "Shirtless Gym Shorts",        kSetGymShirtless, 3},
+    {"西部鳄鱼皮牛仔 (鳄鱼牛仔帽+鳄鱼靴)", "Gator Skin Western Cowboy",   kSetCowboy,       4},
+    {"迈阿密说唱富豪 (黑金Polo+金链+金牙)","Miami Bling & Gold Grillz",   kSetRapperBling,  6},
+    {"红白职业赛车手 (赛车皮衣+头盔+手套)","Pro Sponsor Racer",           kSetProRacer,     6},
+    {"蒙面头套银行劫匪 (头套+迷彩战术衫)", "Ski Mask Bank Heist",         kSetSkiMaskHeist, 6},
+};
+
 inline constexpr OutfitPresetCategory kOutfitPresetCategories[] = {
-    {"执法与战术套装",     "Police & Tactical",        kPresetCat0,  9},
+    {"执法与战术套装",     "Police & Tactical",        kPresetCat0, 11},
     {"西装与大佬穿搭",     "Suits & Boss",             kPresetCat1, 11},
     {"罪城花衬衫与夜店",   "Vice Shirts & Nightclub",  kPresetCat2,  8},
     {"街头、潮酷与复古",   "Street & Americana",       kPresetCat3, 12},
     {"海滩、户外与职业",   "Beach & Special Jobs",     kPresetCat4,  8},
+    {"泳装、赤膊与个性",   "Swim, Shirtless & Fun",    kPresetCat5, 12},
 };
-inline constexpr int kOutfitPresetCategoryCount = 5;
-inline constexpr int kOutfitPresetTotalCount    = 48;
+inline constexpr int kOutfitPresetCategoryCount = 6;
+inline constexpr int kOutfitPresetTotalCount    = 62;
 
 // ============================================================================
 // Single Gear Pieces (24 verified items — preserves current outfit)

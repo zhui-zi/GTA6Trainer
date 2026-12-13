@@ -95,6 +95,8 @@ inline int  GET_PLAYER_WANTED_LEVEL(Entity p) { return core::invoke<int>(0xF6740
 inline void SET_MAX_WANTED_LEVEL(int maxLevel) { core::invoke<void>(0x11DC91E6D75B42D3ull, maxLevel); }
 inline void SET_POLICE_IGNORE_PLAYER(Entity p, BOOL toggle) { core::invoke<void>(0x3CDC5451252F7504ull, p, toggle); }
 inline void SET_EVERYONE_IGNORE_PLAYER(Entity p, BOOL toggle) { core::invoke<void>(0x76DA47ADCB9CF589ull, p, toggle); }
+inline void SET_DISABLE_PLAYER_WANTED_LEVEL(Entity p, BOOL toggle) { core::invoke<void>(0xC6E004E4798B2EC7ull, p, toggle); }
+inline void SET_RELATIONSHIP_BETWEEN_GROUPS(int relationship, Hash group1, Hash group2) { core::invoke<void>(0xC8A5C85240DA1476ull, relationship, group1, group2); }
 
 // Weapons / Combat
 inline void SET_PED_INFINITE_AMMO_CLIP(Entity p, BOOL toggle) { core::invoke<void>(0x494358BE0455E1F9ull, p, toggle); }
@@ -117,6 +119,16 @@ inline void   SET_VEHICLE_DOORS_LOCKED(Entity v, int status) { core::invoke<void
 inline void   SET_VEHICLE_ENGINE_CAN_DEGRADE(Entity v, BOOL toggle) { core::invoke<void>(0x58E3D977B71B3EC8ull, v, toggle); }
 inline void   SET_DISABLE_VEHICLE_ENGINE_FIRES(Entity v, BOOL toggle) { core::invoke<void>(0xD4F946A12EB911A0ull, v, toggle); }
 inline void   SET_PED_INTO_VEHICLE(Entity p, Entity v, int seat) { core::invoke<void>(0x61E3F9C208A4F29Dull, p, v, seat); }
+inline void   SET_VEHICLE_IS_STOLEN(Entity v, BOOL stolen) { core::invoke<void>(0x200DA36593CD037Eull, v, stolen); }
+inline void   SET_VEHICLE_INFLUENCES_WANTED_LEVEL(Entity v, BOOL toggle) { core::invoke<void>(0x02AFE25D3E7BD0BFull, v, toggle); }
+inline void   SET_SIREN_WITH_NO_DRIVER(Entity v, BOOL toggle) { core::invoke<void>(0x4691430DE010F97Cull, v, toggle); }
+inline void   SET_VEHICLE_HAS_MUTED_SIRENS(Entity v, BOOL toggle) { core::invoke<void>(0xA8F21F3C1960BF50ull, v, toggle); }
+inline void   SET_VEHICLE_ACT_AS_IF_HAS_SIREN_ON(Entity v, BOOL toggle) { core::invoke<void>(0x313396396BBC68B5ull, v, toggle); }
+
+// Police Vehicle Population Sets (build 1.0.2.1 verified IDs)
+inline uint32_t GET_PED_JURISDICTION(Entity p) { return core::invoke<uint32_t>(0xDF23DD34C99FFEF8ull, p); }
+inline uint32_t GET_JURISDICTION_VEHICLE_SET(uint32_t jur, uint32_t role) { return core::invoke<uint32_t>(0x285428D440A82814ull, jur, role); }
+inline void     RESOLVE_VEHICLE_POP_SET(uint32_t popSet, Any outModelPtr, Any outEntryPtr) { core::invoke<void>(0x132937CB80C520A3ull, popSet, outModelPtr, outEntryPtr); }
 
 // Map / Teleport / Camera
 inline BOOL    IS_WAYPOINT_ACTIVE() { return core::invoke<BOOL>(0x3954A11BDFD4E440ull); }
