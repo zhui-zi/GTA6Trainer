@@ -1,0 +1,9 @@
+.toolchain/
+build/
+dist/
+ref/
+*.o
+*.obj
+*.pdb
+*.log
+*.ini

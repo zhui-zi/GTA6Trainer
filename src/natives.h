@@ -1,0 +1,144 @@
+#pragma once
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
+#include "types.h"
+
+namespace core {
+void      nativeInit(uint64_t id);
+void      nativePush64(uint64_t cell);
+uint64_t* nativeCall();
+bool      nativeExists(uint64_t id);
+
+template <typename T>
+inline void pushArg(const T& v) {
+    static_assert(sizeof(T) <= 16, "Native argument exceeds 2 cells");
+    if constexpr (std::is_same_v<T, bool>) {
+        nativePush64(v ? 1ull : 0ull);
+    } else if constexpr (sizeof(T) <= 8) {
+        uint64_t c = 0;
+        std::memcpy(&c, &v, sizeof(T));
+        nativePush64(c);
+    } else {
+        uint64_t c[2] = {0, 0};
+        std::memcpy(c, &v, sizeof(T));
+        nativePush64(c[0]);
+        nativePush64(c[1]);
+    }
+}
+
+template <typename R, typename... Args>
+inline R invoke(uint64_t id, Args... args) {
+    nativeInit(id);
+    (pushArg(args), ...);
+    uint64_t* ret = nativeCall();
+    if constexpr (!std::is_void_v<R>) {
+        R out{};
+        if constexpr (std::is_same_v<R, bool>) {
+            out = (ret[0] & 0xFF) != 0;
+        } else {
+            std::memcpy(static_cast<void*>(&out), ret, sizeof(R));
+        }
+        return out;
+    }
+}
+}  // namespace core
+
+// Verified GTA VI (build 1.0.2.1 / PE timestamp 1794606036) native wrappers.
+namespace N {
+
+// Core / Player
+inline Entity PLAYER_PED_ID() { return core::invoke<Entity>(0x6471F11FF69D8A77ull); }
+inline int    GET_PLAYER_INDEX() { return core::invoke<int>(0x26A8372BB81C7A4Full); }
+inline int    GET_FRAME_COUNT() { return core::invoke<int>(0x030EFF3E882056A7ull); }
+inline int    GET_ID_OF_THIS_THREAD() { return core::invoke<int>(0x9410969FAAADA3CBull); }
+inline float  GET_FRAME_TIME() { return core::invoke<float>(0xEB31C3C7A18DFDD6ull); }
+
+// Entity
+inline void    SET_ENTITY_INVINCIBLE(Entity e, BOOL toggle) { core::invoke<void>(0x3BD903475A3C78C9ull, e, toggle); }
+inline void    SET_ENTITY_HEALTH(Entity e, int health, Entity instigator, BOOL p3, BOOL p4) { core::invoke<void>(0x742054EA53D89812ull, e, health, instigator, p3, p4); }
+inline int     GET_ENTITY_HEALTH(Entity e) { return core::invoke<int>(0x158C3F087DC97878ull, e); }
+inline int     GET_ENTITY_MAX_HEALTH(Entity e, BOOL p1) { return core::invoke<int>(0x92E8F3C3EA28A89Full, e, p1); }
+inline void    SET_ENTITY_VISIBLE(Entity e, BOOL toggle) { core::invoke<void>(0x37B27ED0E86B4B03ull, e, toggle); }
+inline void    SET_ENTITY_PROOFS(Entity e, int mask, BOOL toggle) { core::invoke<void>(0x9076F4470511F663ull, e, mask, toggle); }
+inline void    FREEZE_ENTITY_POSITION(Entity e, BOOL toggle) { core::invoke<void>(0x294E68AB82610485ull, e, toggle); }
+inline void    SET_ENTITY_COLLISION(Entity e, BOOL toggle, BOOL keepPhysics, BOOL p3) { core::invoke<void>(0xF6BAC47309907DF6ull, e, toggle, keepPhysics, p3); }
+inline Vector3 GET_ENTITY_COORDS(Entity e, BOOL alive) { return core::invoke<Vector3>(0x6C660BB25792A0F9ull, e, alive); }
+inline void    SET_ENTITY_COORDS(Entity e, Vector3 pos, BOOL xAxis, BOOL yAxis, BOOL zAxis, BOOL clearArea, float heading) { core::invoke<void>(0xF9F5FD94F97BC258ull, e, pos, xAxis, yAxis, zAxis, clearArea, heading); }
+inline float   GET_ENTITY_HEADING(Entity e) { return core::invoke<float>(0x91D0AAF83DCF226Aull, e); }
+inline void    SET_ENTITY_HEADING(Entity e, float heading) { core::invoke<void>(0xBA3B9AE430D463F9ull, e, heading); }
+inline float   GET_ENTITY_SPEED(Entity e) { return core::invoke<float>(0x5ACC207E04945AEFull, e); }
+inline Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity e, Vector3 offset) { return core::invoke<Vector3>(0x4F1ED7B7E7660CD7ull, e, offset); }
+inline BOOL    HAS_COLLISION_LOADED_AROUND_ENTITY(Entity e) { return core::invoke<BOOL>(0xAD4630A3414E9FF6ull, e); }
+
+// Ped / Player
+inline void  VI_SET_PED_VITAL(Entity p, float val, int idx) { core::invoke<void>(0xC3357AF4A6E5DEC9ull, p, val, idx); }
+inline float VI_GET_PED_VITAL_MAX(Entity p, int idx) { return core::invoke<float>(0x9B2B5774602469A3ull, p, idx); }
+inline void  SET_PED_CAN_RAGDOLL(Entity p, BOOL toggle) { core::invoke<void>(0xA95AB1D54ED7C88Full, p, toggle); }
+inline void  SET_PED_MOVE_RATE_OVERRIDE(Entity p, float rate) { core::invoke<void>(0x5AF5C62EF7A407F0ull, p, rate); }
+inline void  SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(Entity p, int state) { core::invoke<void>(0xE4B883B7859ACA96ull, p, state); }
+inline void  CLEAR_PED_TASKS_IMMEDIATELY(Entity p, BOOL p1, BOOL p2) { core::invoke<void>(0x834CDF67555CB075ull, p, p1, p2); }
+inline BOOL  IS_PED_SHOOTING(Entity p) { return core::invoke<BOOL>(0x32F80E5ECB9E97D7ull, p); }
+inline BOOL  IS_PED_JUMPING(Entity p) { return core::invoke<BOOL>(0xFF5F4068312543A6ull, p); }
+inline BOOL  GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(int playerIdx, Any outEntityPtr) { return core::invoke<BOOL>(0xF47CF152597E83EEull, playerIdx, outEntityPtr); }
+
+// Wanted / Police
+inline void CLEAR_PLAYER_WANTED_LEVEL(Entity p) { core::invoke<void>(0x6D738559B1B46693ull, p); }
+inline void VI_RAISE_PLAYER_WANTED_LEVEL(Entity p, int level) { core::invoke<void>(0x88C97E5E37D82C5Full, p, level); }
+inline int  GET_PLAYER_WANTED_LEVEL(Entity p) { return core::invoke<int>(0xF6740262543ACD06ull, p); }
+inline void SET_MAX_WANTED_LEVEL(int maxLevel) { core::invoke<void>(0x11DC91E6D75B42D3ull, maxLevel); }
+inline void SET_POLICE_IGNORE_PLAYER(Entity p, BOOL toggle) { core::invoke<void>(0x3CDC5451252F7504ull, p, toggle); }
+inline void SET_EVERYONE_IGNORE_PLAYER(Entity p, BOOL toggle) { core::invoke<void>(0x76DA47ADCB9CF589ull, p, toggle); }
+
+// Weapons / Combat
+inline void SET_PED_INFINITE_AMMO_CLIP(Entity p, BOOL toggle) { core::invoke<void>(0x494358BE0455E1F9ull, p, toggle); }
+inline void ADD_EXPLOSION(Vector3 pos, int type, float damageScale, BOOL audible, BOOL invisible, float camShake) { core::invoke<void>(0x6256DACF8290A709ull, pos, type, damageScale, audible, invisible, camShake); }
+
+// Vehicle
+inline Entity GET_VEHICLE_PED_IS_USING(Entity p, BOOL p1) { return core::invoke<Entity>(0xE5D157829F6B52FEull, p, p1); }
+inline void   SET_VEHICLE_FIXED(Entity v) { core::invoke<void>(0x562E51A9867EED7Dull, v); }
+inline void   SET_VEHICLE_DIRT_LEVEL(Entity v, float dirt) { core::invoke<void>(0x116EA2F58A73CB9Full, v, dirt); }
+inline void   SET_VEHICLE_TYRES_CAN_BURST(Entity v, BOOL toggle) { core::invoke<void>(0xCAEF901A142F5B16ull, v, toggle); }
+inline void   SET_VEHICLE_FORWARD_SPEED(Entity v, float speed, BOOL p2) { core::invoke<void>(0x60ED09180606D50Bull, v, speed, p2); }
+inline BOOL   SET_VEHICLE_ON_GROUND_PROPERLY(Entity v, BOOL p1, int p2, BOOL p3) { return core::invoke<BOOL>(0xFE1F80AD8D9CCCDAull, v, p1, p2, p3); }
+inline void   SET_VEHICLE_ENGINE_ON(Entity v, BOOL value, BOOL instantly, BOOL noAutoTurnOn) { core::invoke<void>(0x3465D18749B305EBull, v, value, instantly, noAutoTurnOn); }
+inline void   SET_VEHICLE_ENGINE_HEALTH(Entity v, float health) { core::invoke<void>(0x74B9AB107423A466ull, v, health); }
+inline void   SET_VEHICLE_BODY_HEALTH(Entity v, float health) { core::invoke<void>(0x0D73985FAA33551Bull, v, health); }
+inline void   SET_VEHICLE_PETROL_TANK_HEALTH(Entity v, float health) { core::invoke<void>(0x1C4136B3954D6E71ull, v, health); }
+inline void   SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(Entity v, BOOL toggle) { core::invoke<void>(0x17EEABE3B407ECE5ull, v, toggle); }
+inline void   SET_VEHICLE_CHEAT_POWER_INCREASE(Entity v, float mult) { core::invoke<void>(0xAD41E5E73182066Bull, v, mult); }
+inline void   SET_VEHICLE_DOORS_LOCKED(Entity v, int status) { core::invoke<void>(0xF8A2AA2669087595ull, v, status); }
+inline void   SET_VEHICLE_ENGINE_CAN_DEGRADE(Entity v, BOOL toggle) { core::invoke<void>(0x58E3D977B71B3EC8ull, v, toggle); }
+inline void   SET_DISABLE_VEHICLE_ENGINE_FIRES(Entity v, BOOL toggle) { core::invoke<void>(0xD4F946A12EB911A0ull, v, toggle); }
+inline void   SET_PED_INTO_VEHICLE(Entity p, Entity v, int seat) { core::invoke<void>(0x61E3F9C208A4F29Dull, p, v, seat); }
+
+// Map / Teleport / Camera
+inline BOOL    IS_WAYPOINT_ACTIVE() { return core::invoke<BOOL>(0x3954A11BDFD4E440ull); }
+inline Vector3 GET_WAYPOINT_COORDS() { return core::invoke<Vector3>(0x3C0878C4D64CF2F8ull); }
+inline BOOL    GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 pos, Any outZPtr, Any outNormalPtr) { return core::invoke<BOOL>(0x9CE61954D5D63565ull, pos, outZPtr, outNormalPtr); }
+inline void    REQUEST_COLLISION_AT_COORD(Vector3 pos) { core::invoke<void>(0x9D5FCC36F5C8DF0Eull, pos); }
+inline Vector3 GET_GAMEPLAY_CAM_COORD() { return core::invoke<Vector3>(0xF467A691A6ACDFDFull); }
+
+// World / Time / Weather
+inline void SET_CLOCK_TIME(int h, int m, int s, BOOL p3) { core::invoke<void>(0x04D21127C5AD3A60ull, h, m, s, p3); }
+inline int  GET_CLOCK_HOURS() { return core::invoke<int>(0x3D4E6E6637D30DF7ull); }
+inline int  GET_CLOCK_MINUTES() { return core::invoke<int>(0x47DC2440B1E9DDCEull); }
+inline int  GET_CLOCK_SECONDS() { return core::invoke<int>(0x9D4A0F7F49EFE541ull); }
+inline void PAUSE_CLOCK(BOOL toggle, BOOL p1) { core::invoke<void>(0x6D40C881B2E5A6F3ull, toggle, p1); }
+inline void SET_WEATHER_TYPE(Hash weatherHash, BOOL p1, BOOL p2, BOOL p3, float p4, BOOL p5, BOOL p6) { core::invoke<void>(0x01F6A4A5A6E8B0E5ull, weatherHash, p1, p2, p3, p4, p5, p6); }
+inline void CLEAR_WEATHER_TYPE_PERSIST() { core::invoke<void>(0xECE1B51627A201A3ull); }
+inline void SET_TIME_SCALE(float scale) { core::invoke<void>(0xAF7AB7A9697D509Full, scale); }
+inline void SET_GRAVITY_LEVEL(int level) { core::invoke<void>(0x469B4D7149A5CD26ull, level); }
+inline void CLEAR_AREA(Vector3 pos, float radius, int flags) { core::invoke<void>(0x15882A4EC477D569ull, pos, radius, flags); }
+inline void SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(float mult) { core::invoke<void>(0x20E10293D13ADD21ull, mult); }
+inline void SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(float mult) { core::invoke<void>(0x5E3FC76785AA9EBCull, mult); }
+inline void SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(float mult) { core::invoke<void>(0x03D84ECC9F9C8B14ull, mult); }
+inline void SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(float mult) { core::invoke<void>(0x6F1E15F3E06E2BBBull, mult); }
+inline void SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(float mult) { core::invoke<void>(0xC729E2B501205689ull, mult); }
+inline void SET_ALL_RANDOM_PEDS_FLEE_THIS_FRAME(Entity p) { core::invoke<void>(0xD0E214F52A3E6759ull, p); }
+
+// Inventory / Cash
+inline int INVENTORY_GET_INVENTORY_ID_FROM_PED(Entity p) { return core::invoke<int>(0x5C09919CEC2DCB5Dull, p); }
+inline int INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(int inv, Hash item, BOOL p2) { return core::invoke<int>(0x0368842118780FA2ull, inv, item, p2); }
+
+}  // namespace N
