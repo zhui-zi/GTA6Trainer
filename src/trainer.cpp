@@ -112,6 +112,7 @@ struct State {
     int   fitnessRanks[2][4] = {{100, 100, 100, 100}, {100, 100, 100, 100}};
     int   crimTarget[2]  = {0, 0};
     int   relTarget      = 100;
+    bool  autoGrantWardrobe = true;
 
     SavedPos slots[3];
 } g_st;
@@ -147,9 +148,10 @@ enum class Page {
 bool  g_menuOpen   = false;
 bool  g_welcomed   = false;
 Page  g_page         = Page::Main;
-int   g_vehCatIdx    = 0;
-int   g_weapCatIdx   = 0;
-int   g_outfitCatIdx = 0;
+int                g_vehCatIdx    = 0;
+int                g_weapCatIdx   = 0;
+int                g_outfitCatIdx = 0;
+spawn::Protagonist g_outfitChar   = spawn::Protagonist::Jason;
 int   g_sel          = 0;
 int   g_scroll     = 0;
 bool  g_wasNoclip         = false;
@@ -587,9 +589,23 @@ std::string pageTitle(Page p) {
         case Page::Vehicle:       return L("载具选项", "Vehicle");
         case Page::SpawnVehCats:  return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
         case Page::SpawnVehList:  return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
-        case Page::OutfitCats:    return L("主角换装 — 71套穿搭与装备", "Protagonist Wardrobe (71 Sets)");
-        case Page::OutfitPresets: return L(kOutfitPresetCategories[g_outfitCatIdx].zh, kOutfitPresetCategories[g_outfitCatIdx].en);
-        case Page::OutfitPieces:  return L("单件警用与军旅装备", "Single Gear Pieces");
+        case Page::OutfitCats: {
+            bool isLucia = (spawn::currentProtagonist() == spawn::Protagonist::Lucia);
+            return isLucia ? L("露西亚换装 — 38套女装穿搭", "Lucia Wardrobe (38 Sets)")
+                           : L("杰森换装 — 71套男装穿搭", "Jason Wardrobe (71 Sets)");
+        }
+        case Page::OutfitPresets: {
+            if (g_outfitChar == spawn::Protagonist::Lucia) {
+                int idx = std::clamp(g_outfitCatIdx, 0, kLuciaOutfitPresetCategoryCount - 1);
+                return L(kLuciaOutfitPresetCategories[idx].zh, kLuciaOutfitPresetCategories[idx].en);
+            }
+            int idx = std::clamp(g_outfitCatIdx, 0, kOutfitPresetCategoryCount - 1);
+            return L(kOutfitPresetCategories[idx].zh, kOutfitPresetCategories[idx].en);
+        }
+        case Page::OutfitPieces:
+            return (g_outfitChar == spawn::Protagonist::Lucia)
+                       ? L("露西亚单件装备与配饰", "Lucia Single Pieces")
+                       : L("杰森单件警用与军旅装备", "Jason Single Gear Pieces");
         case Page::OutfitRemove:  return L("脱下部位 / 清空服装", "Remove Clothing Slots");
         case Page::Teleport:      return L("传送功能", "Teleport");
         case Page::Landmarks:     return L("莱奥尼达热门地标", "Leonida Landmarks");
@@ -643,7 +659,7 @@ std::vector<MenuItem> buildItems(Page page) {
         addSub("武器与战斗 (含刷武器)",    "Weapons & Spawner (106)",   Page::Weapons);
         addSub("载具选项",                 "Vehicle Options",           Page::Vehicle);
         addSub("刷出载具 (273款)",         "Spawn Vehicle (273)",       Page::SpawnVehCats);
-        addSub("主角换装 (71套穿搭/装备)", "Protagonist Wardrobe (71)", Page::OutfitCats);
+        addSub("主角换装 (杰森71 / 露西亚38)", "Protagonist Wardrobe (J71/L38)", Page::OutfitCats);
         addSub("传送功能",                 "Teleport",                  Page::Teleport);
         addSub("世界与时间",               "World & Time",              Page::World);
         addSub("系统与状态",               "Settings & Status",         Page::Settings);
@@ -993,48 +1009,104 @@ std::vector<MenuItem> buildItems(Page page) {
             }, nullptr});
         }
     } else if (page == Page::OutfitCats) {
-        addAct("恢复换装前穿搭", "Restore Original Outfit", []() {
+        spawn::Protagonist curChar = spawn::currentProtagonist();
+        bool isLucia = (curChar == spawn::Protagonist::Lucia);
+        addInfo("当前操控主角", "Active Protagonist",
+                isLucia ? L("露西亚 (Lucia)", "Lucia")
+                        : (curChar == spawn::Protagonist::Jason ? L("杰森 (Jason)", "Jason")
+                                                                : L("未识别", "Unknown")));
+        addAct("恢复当前主角原穿搭", "Restore Original Outfit", []() {
             std::string err = spawn::restoreSavedLook(g_st.zh);
             if (!err.empty()) overlay::toast(err);
-            else overlay::toast(L("正在恢复原穿搭...", "Restoring original outfit..."));
+            else overlay::toast(L("正在恢复当前主角原穿搭...", "Restoring original outfit..."));
         });
-        addAct("手动保存当前穿搭", "Save Current Outfit", []() {
+        addAct("手动保存当前主角穿搭", "Save Current Outfit", []() {
             std::string err = spawn::saveCurrentLook(g_st.zh);
             if (!err.empty()) overlay::toast(err);
-            else overlay::toast(L("已保存当前穿搭", "Current outfit saved"));
+            else overlay::toast(L("已保存当前主角穿搭", "Current outfit saved"));
         });
-        for (int i = 0; i < kOutfitPresetCategoryCount; ++i) {
-            const auto& cat = kOutfitPresetCategories[i];
+        const OutfitPresetCategory* cats = isLucia ? kLuciaOutfitPresetCategories : kOutfitPresetCategories;
+        int catCount = isLucia ? kLuciaOutfitPresetCategoryCount : kOutfitPresetCategoryCount;
+        spawn::Protagonist targetChar = isLucia ? spawn::Protagonist::Lucia : spawn::Protagonist::Jason;
+        for (int i = 0; i < catCount; ++i) {
+            const auto& cat = cats[i];
             std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(cat.count) + ")";
-            items.push_back({label, ">", ItemKind::Submenu, false, [i]() {
+            items.push_back({label, ">", ItemKind::Submenu, false, [i, targetChar]() {
+                g_outfitChar   = targetChar;
                 g_outfitCatIdx = i;
                 openPage(Page::OutfitPresets);
             }, nullptr});
         }
-        addSub("单件警用与军旅装备 (33件)", "Single Gear Pieces (33)", Page::OutfitPieces);
+        items.push_back({isLucia ? L("露西亚单件装备与配饰 (18件)", "Lucia Single Pieces (18)")
+                                 : L("杰森单件警用与军旅装备 (33件)", "Jason Single Gear Pieces (33)"),
+                         ">", ItemKind::Submenu, false, [targetChar]() {
+                             g_outfitChar = targetChar;
+                             openPage(Page::OutfitPieces);
+                         }, nullptr});
         addSub("脱下部位 / 清空服装", "Remove Clothing Slots", Page::OutfitRemove);
-        addInfo("原穿搭备份", "Saved Look Backup",
-                spawn::hasSavedLook() ? L("已备份", "Saved") : L("换装时自动备份", "Auto on first wear"));
+        addTog("换装时永久写入衣柜", "Permanent Wardrobe Grant", g_st.autoGrantWardrobe);
+        addInfo("当前主角原穿搭备份", "Saved Look Backup",
+                spawn::hasSavedLook() ? L("已备份 (独立)", "Saved (Per-Char)") : L("换装时自动备份", "Auto on first wear"));
     } else if (page == Page::OutfitPresets) {
-        const auto& cat = kOutfitPresetCategories[g_outfitCatIdx];
+        bool isLucia = (g_outfitChar == spawn::Protagonist::Lucia);
+        const OutfitPresetCategory* cats = isLucia ? kLuciaOutfitPresetCategories : kOutfitPresetCategories;
+        int catCount = isLucia ? kLuciaOutfitPresetCategoryCount : kOutfitPresetCategoryCount;
+        const auto& cat = cats[std::clamp(g_outfitCatIdx, 0, catCount - 1)];
+        spawn::Protagonist targetChar = g_outfitChar;
         for (int i = 0; i < cat.count; ++i) {
             const auto& set = cat.presets[i];
             std::string label = L(set.zh, set.en);
-            items.push_back({label, "", ItemKind::Action, false, [set, label]() {
-                std::string err = spawn::applyGarments(set.items, set.count, label, true, g_st.zh);
-                if (!err.empty()) overlay::toast(err);
-                else overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
+            items.push_back({label, "", ItemKind::Action, false, [set, label, targetChar]() {
+                if (spawn::currentProtagonist() != targetChar) {
+                    overlay::toast(L("主角已切换，请返回换装主页刷新对应服装",
+                                     "Protagonist changed — return to Wardrobe menu"));
+                    return;
+                }
+                progress::WardrobeGrantResult gr{};
+                if (g_st.autoGrantWardrobe && progress::isWardrobeGrantAvailable()) {
+                    gr = progress::grantWardrobeGarments(set.items, set.count);
+                }
+                std::string err = spawn::applyGarments(set.items, set.count, label, true, g_st.zh, targetChar);
+                if (!err.empty()) {
+                    overlay::toast(err);
+                } else if (gr.granted > 0) {
+                    char buf[160];
+                    snprintf(buf, sizeof(buf),
+                             g_st.zh ? "已写入衣柜(+%d件) 并穿戴: %s" : "Added to wardrobe (+%d) & equipping: %s",
+                             gr.granted, label.c_str());
+                    overlay::toast(buf);
+                } else {
+                    overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
+                }
             }, nullptr});
         }
     } else if (page == Page::OutfitPieces) {
-        for (int i = 0; i < kSinglePieceCount; ++i) {
-            const auto& piece = kSinglePieces[i];
+        bool isLucia = (g_outfitChar == spawn::Protagonist::Lucia);
+        const GarmentPiece* pieces = isLucia ? kLuciaSinglePieces : kSinglePieces;
+        int pieceCount = isLucia ? kLuciaSinglePieceCount : kSinglePieceCount;
+        spawn::Protagonist targetChar = g_outfitChar;
+        for (int i = 0; i < pieceCount; ++i) {
+            const auto& piece = pieces[i];
             std::string label = L(piece.zh, piece.en);
-            items.push_back({label, "", ItemKind::Action, false, [piece, label]() {
+            items.push_back({label, "", ItemKind::Action, false, [piece, label, targetChar]() {
+                if (spawn::currentProtagonist() != targetChar) {
+                    overlay::toast(L("主角已切换，请返回换装主页刷新对应服装",
+                                     "Protagonist changed — return to Wardrobe menu"));
+                    return;
+                }
                 uint32_t item = piece.hash;
-                std::string err = spawn::applyGarments(&item, 1, label, false, g_st.zh);
-                if (!err.empty()) overlay::toast(err);
-                else overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
+                progress::WardrobeGrantResult gr{};
+                if (g_st.autoGrantWardrobe && progress::isWardrobeGrantAvailable()) {
+                    gr = progress::grantWardrobeGarments(&item, 1);
+                }
+                std::string err = spawn::applyGarments(&item, 1, label, false, g_st.zh, targetChar);
+                if (!err.empty()) {
+                    overlay::toast(err);
+                } else if (gr.granted > 0) {
+                    overlay::toast(std::string(L("已写入衣柜并穿戴: ", "Added to wardrobe & equipping: ")) + label);
+                } else {
+                    overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
+                }
             }, nullptr});
         }
     } else if (page == Page::OutfitRemove) {

@@ -12,8 +12,15 @@ enum class VehKind : uint8_t {
     Boat,
 };
 
+enum class Protagonist : uint8_t {
+    Unknown = 0,
+    Jason,
+    Lucia,
+};
+
 void init(uint8_t* gameBase);
 bool isAvailable();
+Protagonist currentProtagonist();
 
 // Starts an async vehicle spawn in front of the player with ground placement
 // and optional replacement of the previous spawned vehicle.
@@ -32,8 +39,9 @@ bool isInSpawnedPoliceCar();
 // Applies one or more garment item hashes directly onto the current protagonist ped
 // via the game's Appearance Request pipeline (no ped model swap).
 // If cleanStart is true, starts from body-only capture (keeps face/hair/body, clears old clothes).
+// If requiredChar != Unknown, rejects application when the active protagonist does not match.
 std::string applyGarments(const uint32_t* items, int count, const std::string& label,
-                          bool cleanStart, bool zh);
+                          bool cleanStart, bool zh, Protagonist requiredChar = Protagonist::Unknown);
 
 // Removes a single clothing slot (e.g. hats, masks, jackets) from the protagonist.
 std::string removeClothingSlot(uint32_t slotHash, const std::string& label, bool zh);

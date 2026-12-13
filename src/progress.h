@@ -39,4 +39,13 @@ std::string requestWeapon(uint32_t weaponHash, uint32_t ammoQty, const std::stri
                           bool autoEquip, bool zh);
 std::string refillCurrentWeaponAmmo(bool zh);
 
+// Wardrobe / Permanent Clothing Ownership
+struct WardrobeGrantResult {
+    int granted      = 0;
+    int alreadyOwned = 0;
+    int unsupported  = 0;
+};
+bool isWardrobeGrantAvailable();
+WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count);
+
 }  // namespace progress

@@ -225,7 +225,6 @@ inline constexpr uint32_t kSetSummerSpecOps[] = {
     0x03FC7FC1u,  // Body Armor (Earthy Green)
     0x5028444Du,  // Shooting Glasses (Black & Smoky)
     0x3023C5CDu,  // Covert Inner Earpiece
-    0x89174C8Cu,  // Tactical Gloves
     0xF06DC5BFu,  // Ripstop Cargo Shorts (Deep Olive Camo)
     0xEDD2AB63u,  // Lightweight Tactical Boots (Earthy Green)
 };
@@ -250,7 +249,7 @@ inline constexpr OutfitPreset kPresetCat0[] = {
     {"丛林野战突击兵 (绿鸭迷彩夹克+奔尼帽)", "Jungle Field Assault",      kSetJungleAssault,   7},
     {"海军陆战队 (军装衬衫+绿数码迷彩+军靴)","Marine Digital Camo",       kSetMarineDigital,   7},
     {"虎纹特种侦察兵 (虎纹头套+战术背带)",   "Tiger Camo Recon",          kSetTigerRecon,      7},
-    {"特战迷彩短袖短裤 (军绿T恤+隐蔽耳麦)",  "Spec-Ops Olive Tee & Shorts",kSetSummerSpecOps,   7},
+    {"特战迷彩短袖短裤 (军绿T恤+隐蔽耳麦)",  "Spec-Ops Olive Tee & Shorts",kSetSummerSpecOps,   6},
 };
 
 // ============================================================================
@@ -767,11 +766,379 @@ inline constexpr ClothingSlot kRemovableSlots[] = {
     {"脱下头盔",         "Remove Helmet",     0x119F1244u},
     {"脱下面具 / 面罩",  "Remove Mask",       0x7505EF42u},
     {"脱下眼镜 / 墨镜",  "Remove Glasses",    0x05CB9F45u},
+    {"脱下墨镜",         "Remove Sunglasses", 0xD49A5421u},
     {"脱下外套",         "Remove Jacket",     0xB82D0DBAu},
     {"脱下背心 / 防弹衣","Remove Vest",       0x485EE834u},
     {"脱下衬衫 / 上衣",  "Remove Shirt",      0x1B3E549Cu},
     {"脱下裤子",         "Remove Pants",      0x1D4C528Au},
-    {"脱下鞋子 / 靴子",  "Remove Shoes",      0xD7C6BADDu},
+    {"脱下短裤",         "Remove Shorts",     0x917311A8u},
+    {"脱下裙子",         "Remove Skirt",      0xA0E3AB7Fu},
+    {"脱下鞋子",         "Remove Shoes",      0xD7C6BADDu},
+    {"脱下靴子",         "Remove Boots",      0x777EC6EFu},
     {"脱下手套",         "Remove Gloves",     0xEABE0032u},
 };
-inline constexpr int kRemovableSlotCount = 10;
+inline constexpr int kRemovableSlotCount = 14;
+
+// ============================================================================
+// Female Protagonist (Lucia / fr1) — 5 Categories, 38 Verified Outfits + 18 Pieces
+// All hashes below are verified female protagonist (fr1) garments from GTA VI 1.0.2.1.
+// ============================================================================
+
+// Lucia Category 0: Evening, Cocktail & Nightclub (10 sets)
+inline constexpr uint32_t kLuciaRubySlip[] = {
+    0x7157C161u,  // Satin Slip Dress (Ruby Red)
+    0xE89C5F5Fu,  // Pointed Toe Court Shoes (Black Patent Leather)
+    0x7C29D1B6u,  // Fishbone Choker (Gold)
+};
+
+inline constexpr uint32_t kLuciaLeatherBodycon[] = {
+    0xC6C8095Cu,  // Strappy Bodycon Dress (Black Leather)
+    0x92D3D2BDu,  // Ankle Strap Stilettos (Black Leather Studded)
+    0x25DEA521u,  // Fishbone Choker (Silver)
+};
+
+inline constexpr uint32_t kLuciaRedDiamante[] = {
+    0xD8A1AD0Fu,  // Strappy Bodycon Dress (Red Satin Diamante)
+    0x2BEAB321u,  // Twisted Strap Stilettos (Pale Gold)
+    0x33B535E4u,  // Bejeweled Body Chains (Gold)
+};
+
+inline constexpr uint32_t kLuciaBlackMaxi[] = {
+    0x07E3474Au,  // Cutout Strappy Maxi Dress (Black)
+    0x95B4268Au,  // Twisted Strap Stilettos (Black Patent Crocodile)
+    0x058D22F6u,  // Double Chain Necklace (Gold)
+};
+
+inline constexpr uint32_t kLuciaCreamMaxi[] = {
+    0xF68DA49Fu,  // Cutout Strappy Maxi Dress (Cream)
+    0xAC9BE75Fu,  // Pointed Toe Court Shoes (Champagne Satin)
+    0x0767B679u,  // Paperclip Chain Necklace (Gold)
+};
+
+inline constexpr uint32_t kLuciaMagentaHalter[] = {
+    0x0C6E1C09u,  // Peep Hole Halter Mini Dress (Magenta Satin)
+    0xE742EE9Bu,  // Peep Toe Stilettos (Silver & Clear Acrylic)
+    0x50D7B98Au,  // Double Chain Necklace (Silver)
+};
+
+inline constexpr uint32_t kLuciaBlueSequin[] = {
+    0x86AFEC11u,  // Martini Glass Mini Dress (Vibrant Blue Sequin)
+    0xD37F096Au,  // Ankle Strap Stilettos (Silver Diamante)
+    0x25DEA521u,  // Fishbone Choker (Silver)
+};
+
+inline constexpr uint32_t kLuciaBlackJumpsuit[] = {
+    0xE6AEEE84u,  // Leather Strapless Fitted Jumpsuit (Black)
+    0xF3D6736Bu,  // Knee High Leather Boots (Black Patent Crocodile)
+    0x7C0F552Bu,  // Double Bridge Aviators (Gold & Black Lens)
+};
+
+inline constexpr uint32_t kLuciaRedJumpsuit[] = {
+    0x1B63D7EDu,  // Strapless Fitted Jumpsuit (Red Crepe)
+    0x4CDFA7E8u,  // Pointed Toe Court Shoes (Gold)
+    0x0767B679u,  // Paperclip Chain Necklace (Gold)
+};
+
+inline constexpr uint32_t kLuciaLaceCorset[] = {
+    0x45A54E86u,  // Boned Corset (Black Lace)
+    0x6393B674u,  // Pleated Mini Skirt (Black)
+    0x1EC345B0u,  // SN Knee High Boots (Black Suede)
+    0x25DEA521u,  // Fishbone Choker (Silver)
+};
+
+inline constexpr OutfitPreset kLuciaCat0[] = {
+    {"红宝石丝缎吊带裙 (红吊带+黑漆皮高跟)", "Ruby Satin Slip Dress",        kLuciaRubySlip,       3},
+    {"黑皮紧身夜店连衣裙 (黑皮裙+铆钉高跟)",   "Black Leather Bodycon",        kLuciaLeatherBodycon, 3},
+    {"红钻丝缎礼服裙 (红钻裙+金身体链)",       "Red Satin Diamante Dress",     kLuciaRedDiamante,    3},
+    {"暗黑露背高开叉长裙 (黑长裙+鳄鱼高跟)",   "Black Cutout Maxi Dress",      kLuciaBlackMaxi,      3},
+    {"奶油白露背晚礼服 (米白长裙+香槟高跟)",   "Cream Cutout Evening Gown",    kLuciaCreamMaxi,      3},
+    {"洋红丝缎露背短裙 (洋红裙+水晶高跟)",     "Magenta Satin Halter Mini",    kLuciaMagentaHalter,  3},
+    {"蔚蓝亮片鸡尾酒裙 (亮片裙+银钻高跟)",     "Vibrant Blue Sequin Mini",     kLuciaBlueSequin,     3},
+    {"黑皮抹胸紧身连体裤 (黑皮裤+及膝长靴)",   "Black Leather Jumpsuit",       kLuciaBlackJumpsuit,  3},
+    {"绯红抹胸优雅连体裤 (红连体裤+金高跟)",   "Red Crepe Fitted Jumpsuit",    kLuciaRedJumpsuit,    3},
+    {"暗黑蕾丝束腰套装 (黑蕾丝+百褶裙+长靴)",  "Black Lace Corset & Skirt",    kLuciaLaceCorset,     4},
+};
+
+// Lucia Category 1: Bikinis & Vice Beach (8 sets)
+inline constexpr uint32_t kLuciaBlackBikini[] = {
+    0x76D331DCu,  // Ribbon Tie Bikini Top (Black)
+    0x50724F1Eu,  // Tied Thong Bikini Bottoms (Black)
+    0x7C0F552Bu,  // Double Bridge Aviators (Gold & Black Lens)
+    0x33B535E4u,  // Bejeweled Body Chains (Gold)
+    0x71FD6990u,  // Gladiator Strap Sandals (Black)
+};
+
+inline constexpr uint32_t kLuciaLeopardBikini[] = {
+    0xAE6120F7u,  // Ribbon Tie Bikini Top (Leopard Print)
+    0xA15C2189u,  // Short Sarong (Leopard Print)
+    0xBD3CB9A0u,  // Double Bar Aviators (Gold & Yellow)
+    0x4EDCA34Fu,  // Gladiator Strap Sandals (Gold)
+};
+
+inline constexpr uint32_t kLuciaCoralBikini[] = {
+    0xE461DF72u,  // Double Back Strap Bikini Top (Coral Sequin)
+    0x741290D4u,  // Skimpy Hike Bikini Bottoms (Coral Sequin)
+    0x27723DCBu,  // Double Bar Aviators (Rose Gold & Brown)
+    0x7884F214u,  // Jeweled T-Strap Sandals (Ecru)
+};
+
+inline constexpr uint32_t kLuciaOceanBikini[] = {
+    0xAE9353E9u,  // Ribbon Tie Bikini Top (Baby Blue & Ocean Blue)
+    0x1DB460C5u,  // Skimpy Hike Bikini Bottoms (Baby Blue & Ocean Blue)
+    0x57BF7FA6u,  // Double Bar Aviators (Silver & Smoky)
+    0x67BA550Au,  // Gladiator Strap Sandals (White)
+};
+
+inline constexpr uint32_t kLuciaFloralBikini[] = {
+    0xE3C03E42u,  // Ribbon Tie Bikini Top (Burgundy Floral)
+    0x2324EEF2u,  // Skimpy Hike Bikini Bottoms (Burgundy Floral)
+    0x0767B679u,  // Paperclip Chain Necklace (Gold)
+    0xBD9BFC41u,  // Jeweled T-Strap Sandals (Tan Leather & Brown)
+};
+
+inline constexpr uint32_t kLuciaTealBikini[] = {
+    0x77D5865Bu,  // Double Back Strap Bikini Top (Teal Glitter)
+    0xD888D9BBu,  // Skimpy Hike Bikini Bottoms (Teal Glitter)
+    0xA2A96BB8u,  // VC Stylized Bucket Hat (Light Teal)
+    0x67BA550Au,  // Gladiator Strap Sandals (White)
+};
+
+inline constexpr uint32_t kLuciaWhiteSwimsuit[] = {
+    0x3BD7493Fu,  // Santo Capra Swimsuit (White & Gold)
+    0x7C0F552Bu,  // Double Bridge Aviators (Gold & Black Lens)
+    0x0767B679u,  // Paperclip Chain Necklace (Gold)
+    0x4EDCA34Fu,  // Gladiator Strap Sandals (Gold)
+};
+
+inline constexpr uint32_t kLuciaCrochetBeach[] = {
+    0x3D7FEB1Bu,  // Scoop Neck Side Slit Dress (Ivory Crochet)
+    0x0B451C21u,  // Gladiator Strap Sandals (Tan)
+    0x27723DCBu,  // Double Bar Aviators (Rose Gold & Brown)
+    0x19F1D6ABu,  // Bucket Hat (Cream Woven)
+};
+
+inline constexpr OutfitPreset kLuciaCat1[] = {
+    {"经典纯黑绑带比基尼 (黑比基尼+金身体链)", "Classic Black Tie Bikini",      kLuciaBlackBikini,   5},
+    {"野性豹纹沙滩比基尼 (豹纹比基尼+纱笼)",   "Leopard Bikini & Sarong",       kLuciaLeopardBikini, 4},
+    {"珊瑚亮片海滩比基尼 (珊瑚亮片+玫瑰金镜)", "Coral Sequin Bikini",           kLuciaCoralBikini,   4},
+    {"海洋蓝拼色比基尼 (蓝比基尼+白罗马凉鞋)", "Ocean Blue Tie Bikini",         kLuciaOceanBikini,   4},
+    {"酒红碎花度假比基尼 (碎花比基尼+宝石鞋)", "Burgundy Floral Bikini",        kLuciaFloralBikini,  4},
+    {"亮青闪粉露背比基尼 (亮青闪粉+罪城渔夫帽)","Teal Glitter Bikini & Bucket", kLuciaTealBikini,    4},
+    {"圣托卡普拉白金连体泳衣 (白金泳衣+金凉鞋)","Santo Capra White & Gold Swim",kLuciaWhiteSwimsuit, 4},
+    {"米白镂空钩针沙滩裙 (钩针长裙+编织帽)",   "Ivory Crochet Beach Dress",     kLuciaCrochetBeach,  4},
+};
+
+// Lucia Category 2: Blazers & Boss Lady (6 sets)
+inline constexpr uint32_t kLuciaWhiteBlazer[] = {
+    0x9F11FEA0u,  // Single Breasted Blazer (White)
+    0x56D431CBu,  // Scoop Neck Tank (White)
+    0x739B0546u,  // Wide Leg Dress Pants (White)
+    0xAC9BE75Fu,  // Pointed Toe Court Shoes (Champagne Satin)
+    0x7C0F552Bu,  // Double Bridge Aviators (Gold & Black Lens)
+};
+
+inline constexpr uint32_t kLuciaBlackAgent[] = {
+    0xD2F83DFFu,  // Single Breasted Blazer (Black)
+    0xA8A35568u,  // Scoop Neck Tank (Black)
+    0x6E3733F4u,  // Wide Creased Suit Pants (Black)
+    0xE89C5F5Fu,  // Pointed Toe Court Shoes (Black Patent Leather)
+    0x57BF7FA6u,  // Double Bar Aviators (Silver & Smoky)
+};
+
+inline constexpr uint32_t kLuciaRedBlazer[] = {
+    0xB81A5005u,  // Single Breasted Blazer (Red)
+    0xA8A35568u,  // Scoop Neck Tank (Black)
+    0xD7476291u,  // Wide Leg Dress Pants (Red)
+    0xE89C5F5Fu,  // Pointed Toe Court Shoes (Black Patent Leather)
+    0x058D22F6u,  // Double Chain Necklace (Gold)
+};
+
+inline constexpr uint32_t kLuciaSnakeBoss[] = {
+    0x4CCBB1A8u,  // Single Breasted Blazer (Anthracite Snakeskin)
+    0xA8A35568u,  // Scoop Neck Tank (Black)
+    0x227BF921u,  // Wide Leg Dress Pants (Anthracite Snakeskin)
+    0x95B4268Au,  // Twisted Strap Stilettos (Black Patent Crocodile)
+    0x7C0F552Bu,  // Double Bridge Aviators (Gold & Black Lens)
+};
+
+inline constexpr uint32_t kLuciaOliveSuit[] = {
+    0xE4A0614Fu,  // Single Breasted Blazer (Olive)
+    0x9D52BF35u,  // Scoop Neck Tank (Cream)
+    0x5F1195A9u,  // Wide Creased Suit Pants (Olive)
+    0x5EEFF974u,  // Side Zip Ankle Boots (Taupe Suede)
+    0x27723DCBu,  // Double Bar Aviators (Rose Gold & Brown)
+};
+
+inline constexpr uint32_t kLuciaLeatherBustier[] = {
+    0x54B89827u,  // Zip Cropped Bustier (Black Leather)
+    0x31605944u,  // Split Flared Leggings (Black Leather)
+    0x2D1E84D4u,  // Block Heel Ankle Boots (Black Suede)
+    0x57BF7FA6u,  // Double Bar Aviators (Silver & Smoky)
+};
+
+inline constexpr OutfitPreset kLuciaCat2[] = {
+    {"纯白西装迈阿密女王 (白西装+阔腿西裤)",   "Vice City White Boss Blazer", kLuciaWhiteBlazer,   5},
+    {"全黑西装冷艳特工 (黑西装+黑漆皮高跟)",   "Black Suit Female Agent",     kLuciaBlackAgent,    5},
+    {"烈焰红西装套装 (红西装+金双层项链)",     "Flame Red Power Suit",        kLuciaRedBlazer,     5},
+    {"暗灰蛇纹霸气女大佬 (成套蛇纹+鳄鱼跟)",   "Snakeskin Crime Queen",       kLuciaSnakeBoss,     5},
+    {"橄榄绿轻奢职场风 (橄榄西装+麂皮短靴)",   "Olive Smart Luxury Suit",     kLuciaOliveSuit,     5},
+    {"黑皮胸衣暗夜女枭 (皮胸衣+开叉皮裤)",     "Black Leather Bustier & Pants",kLuciaLeatherBustier,4},
+};
+
+// Lucia Category 3: Street, Denim & Y2K (8 sets)
+inline constexpr uint32_t kLuciaFlamingos[] = {
+    0xC9DB2102u,  // Vice City Flamingos Jacket (Black & Hot Pink)
+    0xA8A35568u,  // Scoop Neck Tank (Black)
+    0xA0EAC6B2u,  // Ripped Stretch Skinny Jeans (Indigo)
+    0xA684AEF6u,  // Vice City Flamingos Sneakers (Black & Hot Pink)
+};
+
+inline constexpr uint32_t kLuciaDenimHot[] = {
+    0x23F60CD1u,  // Studded Trucker Jacket (Light Faded Indigo)
+    0xCD418E98u,  // Thin Strap Cropped Tank (White)
+    0x045CC76Au,  // Short Cutoffs (Medium Faded Indigo)
+    0x7FF59A9Fu,  // Ankle Cushion Logger Boots (Tan Leather)
+};
+
+inline constexpr uint32_t kLuciaBiker[] = {
+    0x9C48837Du,  // Eris Elite Bomber Jacket (Black)
+    0xA8A35568u,  // Scoop Neck Tank (Black)
+    0x2DFA5776u,  // Laced Leather Pants (Black Distressed)
+    0x572496A3u,  // Combat Boots (Black)
+    0xC3A45326u,  // Final Chapter Biker Helmet (Black Fiberglass)
+};
+
+inline constexpr uint32_t kLuciaLipsHoodie[] = {
+    0x9DDD595Fu,  // Drip Drops Lips Hoodie (Black)
+    0x5EE07AD3u,  // Second-Hand Bootcut Jeans (Bleached Black)
+    0x3009898Du,  // Classic Sneakers (White Mono)
+    0x2C1CFB01u,  // Bucket Hat (Black Woven)
+};
+
+inline constexpr uint32_t kLuciaSunsetHoodie[] = {
+    0x0A75B296u,  // Key Lento Sunset Hoodie (Pale Blue)
+    0x7D92B7E0u,  // Loose Fit Cuffed Jeans (Medium Bleach Wash)
+    0xD4526D76u,  // Classic Tennis Shoes (White Mono)
+};
+
+inline constexpr uint32_t kLuciaPlaidSkirt[] = {
+    0xEB28698Fu,  // Long Sleeve Crop Top (Black)
+    0x7F4BEDE4u,  // Pleated Mini Skirt (Yellow Plaid)
+    0x1080942Bu,  // Leather Platform Boots (Black)
+    0x25DEA521u,  // Fishbone Choker (Silver)
+};
+
+inline constexpr uint32_t kLuciaLeopardStreet[] = {
+    0xB41CFB79u,  // Long Sleeve Crop Top (Leopard Print)
+    0xB614F943u,  // Cargo Mini Skirt (Black)
+    0x1EC345B0u,  // SN Knee High Boots (Black Suede)
+    0x13A38E9Cu,  // Flat Top Aviators (White, Pink & Teal Retro)
+};
+
+inline constexpr uint32_t kLuciaCowgirl[] = {
+    0x45B8D964u,  // Yoke Detail Shirt (Red Buffalo Plaid)
+    0xDAF6AC13u,  // Cuffed Denim Shorts (Light Faded Indigo)
+    0x063CB46Bu,  // Stitch Detail Cowboy Boots (Faded Beige)
+};
+
+inline constexpr OutfitPreset kLuciaCat3[] = {
+    {"罪城火烈鸟潮酷套装 (黑粉夹克+破洞牛仔)", "VC Flamingos Bomber Street",  kLuciaFlamingos,     4},
+    {"美式丹宁铆钉辣妹 (牛仔外套+牛仔热裤)",   "Studded Denim & Cutoffs",     kLuciaDenimHot,      4},
+    {"暗夜机车女骑士 (黑飞行夹克+皮裤+头盔)",  "Black Biker & Leather Pants", kLuciaBiker,         5},
+    {"街头黑唇连帽卫衣 (黑卫衣+渔夫帽+小白鞋)","Drip Drops Lips Hoodie",      kLuciaLipsHoodie,    4},
+    {"日落海湾浅蓝卫衣 (浅蓝卫衣+挽脚牛仔裤)", "Key Lento Pale Blue Hoodie",  kLuciaSunsetHoodie,  3},
+    {"甜酷格纹学院风 (黑露脐+黄格百褶+厚底靴)","Plaid Mini Skirt & Platforms", kLuciaPlaidSkirt,    4},
+    {"Y2K 豹纹工装辣妹 (豹纹上衣+黑工装裙)",   "Y2K Leopard Crop & Cargo",    kLuciaLeopardStreet, 4},
+    {"美式红格牛仔女郎 (红黑格子衫+牛仔靴)",   "Red Plaid Western Cowgirl",   kLuciaCowgirl,       3},
+};
+
+// Lucia Category 4: Tactical, Police & Athletic (6 sets)
+inline constexpr uint32_t kLuciaPolice[] = {
+    0x72E81543u,  // Police Uniform Cap (fr1)
+    0x24FA27F3u,  // Police Torso Armor (fr1)
+    0x54BF5F2Cu,  // Eris Elite Long Sleeve Top (Black Space Dye Melange)
+    0x5D8591E7u,  // Cuffed Utility Cargos (Black)
+    0xF4F941C2u,  // Lightweight Tactical Boots (Black)
+    0x57BF7FA6u,  // Double Bar Aviators (Silver & Smoky)
+};
+
+inline constexpr uint32_t kLuciaSwat[] = {
+    0x4336720Cu,  // SWAT Torso Armor (fr1)
+    0x54BF5F2Cu,  // Eris Elite Long Sleeve Top (Black Space Dye Melange)
+    0xA10F972Cu,  // Tactical Gloves (fr1)
+    0xE2473AE8u,  // Full Respirator (Black)
+    0x5D8591E7u,  // Cuffed Utility Cargos (Black)
+    0xF4F941C2u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kLuciaNightOps[] = {
+    0x09E213DEu,  // Aimtru Boonie Hat (Black)
+    0x54BF5F2Cu,  // Eris Elite Long Sleeve Top (Black Space Dye Melange)
+    0xAA9DECEFu,  // Body Armor (Black)
+    0x196F5A4Fu,  // Neck Gaiter (Black)
+    0xA10F972Cu,  // Tactical Gloves (fr1)
+    0x5D8591E7u,  // Cuffed Utility Cargos (Black)
+    0xF4F941C2u,  // Lightweight Tactical Boots (Black)
+};
+
+inline constexpr uint32_t kLuciaWoodland[] = {
+    0xAA9DECEFu,  // Body Armor (Black)
+    0xA8A35568u,  // Scoop Neck Tank (Black)
+    0xFFAC26C9u,  // Neck Gaiter (Dark Olive)
+    0x48ED1019u,  // Pre-Loved Baggy Cargos (Green & Brown Camo)
+    0x99700AADu,  // Lightweight Tactical Boots (Earthy Green)
+};
+
+inline constexpr uint32_t kLuciaGym[] = {
+    0x85C10CD2u,  // Santo Capra Sports Bra (Black & Gold)
+    0x1E38A1BEu,  // Eris Basics Leggings (Black & Olive Patterned)
+    0x3009898Du,  // Classic Sneakers (White Mono)
+};
+
+inline constexpr uint32_t kLuciaSportRomper[] = {
+    0x3C1B1F99u,  // Zipped Sleeveless Romper (Black)
+    0xD4526D76u,  // Classic Tennis Shoes (White Mono)
+    0x1DE6A322u,  // Flat Top Aviators (Magenta)
+};
+
+inline constexpr OutfitPreset kLuciaCat4[] = {
+    {"VCPD 战术女警制服 (警帽+防弹衣+黑战术裤)","VCPD Tactical Female Officer", kLuciaPolice,      6},
+    {"SWAT 女特警重装 (特警甲+全黑面罩+手套)",  "SWAT Heavy Tactical Lucia",   kLuciaSwat,        6},
+    {"暗夜特种女兵 (黑奔尼帽+防弹衣+黑面罩)",   "Night Ops Tactical Lucia",    kLuciaNightOps,    7},
+    {"林地迷彩女战士 (黑防弹衣+迷彩裤+军绿靴)", "Woodland Camo Fighter",       kLuciaWoodland,    5},
+    {"黑金健身辣妹 (圣托卡普拉运动内衣+瑜伽裤)","Black & Gold Gym Athleisure", kLuciaGym,         3},
+    {"罪城拉链运动连体短裤 (黑连体+粉墨镜)",    "Black Sporty Zipped Romper",  kLuciaSportRomper, 3},
+};
+
+inline constexpr OutfitPresetCategory kLuciaOutfitPresetCategories[] = {
+    {"晚礼服与夜店辣妹",   "Evening & Nightclub",       kLuciaCat0, 10},
+    {"海滩比基尼与泳装",   "Bikinis & Vice Beach",      kLuciaCat1,  8},
+    {"西装女神与霸气大佬", "Blazers & Boss Lady",       kLuciaCat2,  6},
+    {"街头辣妹与美式复古", "Street, Denim & Y2K",       kLuciaCat3,  8},
+    {"女警、特种兵与健身", "Police, Tactical & Gym",    kLuciaCat4,  6},
+};
+inline constexpr int kLuciaOutfitPresetCategoryCount = 5;
+inline constexpr int kLuciaOutfitPresetTotalCount    = 38;
+
+// Lucia Single Gear & Fashion Pieces (18 verified fr1 items)
+inline constexpr GarmentPiece kLuciaSinglePieces[] = {
+    {"露西亚大檐警帽",                "Police Uniform Cap (Lucia)",   0x72E81543u},
+    {"露西亚黑色战术奔尼帽",          "Aimtru Boonie Hat (Black)",    0x09E213DEu},
+    {"露西亚警用防弹衣",              "Police Torso Armor (Lucia)",   0x24FA27F3u},
+    {"露西亚 SWAT 重型护甲",          "SWAT Torso Armor (Lucia)",     0x4336720Cu},
+    {"露西亚黑色军用防弹衣",          "Black Body Armor (Lucia)",     0xAA9DECEFu},
+    {"露西亚黑色战术手套",            "Tactical Gloves (Lucia)",      0xA10F972Cu},
+    {"露西亚黑色战术面罩 (脖套)",     "Black Neck Gaiter (Lucia)",    0x196F5A4Fu},
+    {"露西亚全黑防毒呼吸面罩",        "Black Full Respirator",        0xE2473AE8u},
+    {"露西亚曲棍球面具 (烈焰之翼)",   "Hockey Mask (Wings of Flame)", 0x69BB712Bu},
+    {"露西亚战斗机飞行头盔",          "Flight Helmet (Matte Green)",  0x6503C8C9u},
+    {"露西亚黑机车头盔",              "Biker Helmet (Black)",         0xC3A45326u},
+    {"露西亚金边黑镜飞行员墨镜",      "Gold & Black Aviators",        0x7C0F552Bu},
+    {"露西亚银边墨镜",                "Silver & Smoky Aviators",      0x57BF7FA6u},
+    {"露西亚金色镶钻身体链",          "Bejeweled Body Chains (Gold)", 0x33B535E4u},
+    {"露西亚金色鱼骨项圈",            "Fishbone Choker (Gold)",       0x7C29D1B6u},
+    {"露西亚黑漆皮鳄鱼纹及膝长靴",    "Black Croc Knee-High Boots",   0xF3D6736Bu},
+    {"露西亚黑色轻便战术靴",          "Black Tactical Boots (Lucia)", 0xF4F941C2u},
+    {"露西亚黑漆皮尖头高跟鞋",        "Black Patent Court Heels",     0xE89C5F5Fu},
+};
+inline constexpr int kLuciaSinglePieceCount = 18;

@@ -71,6 +71,7 @@ inline float   GET_ENTITY_SPEED(Entity e) { return core::invoke<float>(0x5ACC207
 inline Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity e, Vector3 offset) { return core::invoke<Vector3>(0x4F1ED7B7E7660CD7ull, e, offset); }
 inline BOOL    HAS_COLLISION_LOADED_AROUND_ENTITY(Entity e) { return core::invoke<BOOL>(0xAD4630A3414E9FF6ull, e); }
 inline BOOL    DOES_ENTITY_EXIST(Entity e) { return core::invoke<BOOL>(0xD1F0E9882BD42914ull, e); }
+inline uint64_t GET_ENTITY_MODEL(Entity e) { return core::invoke<uint64_t>(0x6DEF2C9A2589560Cull, e); }
 inline void    SET_ENTITY_AS_MISSION_ENTITY(Entity e, BOOL p1, BOOL p2) { core::invoke<void>(0xF7D1A79123E63D77ull, e, p1, p2); }
 inline void    DELETE_ENTITY(Any entityPtr) { core::invoke<void>(0x42E65B68B32C7387ull, entityPtr); }
 inline void    DELETE_VEHICLE(Any vehPtr) { core::invoke<void>(0x73B58F071DF56F62ull, vehPtr); }
@@ -86,6 +87,7 @@ inline void  SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(Entity p, int state) { core::inv
 inline void  CLEAR_PED_TASKS_IMMEDIATELY(Entity p, BOOL p1, BOOL p2) { core::invoke<void>(0x834CDF67555CB075ull, p, p1, p2); }
 inline BOOL  IS_PED_SHOOTING(Entity p) { return core::invoke<BOOL>(0x32F80E5ECB9E97D7ull, p); }
 inline BOOL  IS_PED_JUMPING(Entity p) { return core::invoke<BOOL>(0xFF5F4068312543A6ull, p); }
+inline BOOL  IS_PED_MALE(Entity p) { return core::invoke<BOOL>(0x8B7745B99260A055ull, p); }
 inline BOOL  GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(int playerIdx, Any outEntityPtr) { return core::invoke<BOOL>(0xF47CF152597E83EEull, playerIdx, outEntityPtr); }
 
 // Wanted / Police

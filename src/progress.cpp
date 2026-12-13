@@ -13,6 +13,7 @@
 #include <cstring>
 #include <deque>
 #include <string>
+#include <unordered_set>
 
 namespace progress {
 
@@ -32,6 +33,14 @@ constexpr uintptr_t kRvaInvalidTx       = 0x0AB3CD80u;
 constexpr uintptr_t kRvaResolvePed      = 0x0526E340u;
 constexpr uintptr_t kRvaGetInventory    = 0x004DD470u;
 constexpr uintptr_t kRvaSubmitWeaponReq = 0x02EE4C60u;
+constexpr uintptr_t kRvaGetPedInvComp   = 0x050AB0D0u;
+constexpr uintptr_t kRvaInvAddItem      = 0x02ED1540u;
+constexpr uintptr_t kRvaInvAddItemDtor  = 0x02ED1FC0u;
+constexpr uintptr_t kRvaInvAddReqVtbl   = 0x0655D0F0u;
+constexpr uintptr_t kRvaInvAddSubVtbl   = 0x0671A208u;
+constexpr uintptr_t kRvaItemDbLookup    = 0x00065FB0u;
+constexpr uintptr_t kRvaCatalogMgrPtr   = 0x0ABB75A0u;
+constexpr uintptr_t kRvaCatalogLookup   = 0x00B1ED80u;
 
 // Native IDs used for availability checks
 constexpr uint64_t kNatAttrRankSet      = 0xC9441974E6FA0BD7ull;
@@ -194,10 +203,10 @@ uintptr_t getRelationshipObject() {
 
 int mapCriminalEnum(int raw) {
     switch (raw) {
-        case 2: return 0;
-        case 4: return 1;
-        case 5: return 2;
-        case 7: return 3;
+        case 7: return 0;  // Professional (score ~0)
+        case 5: return 1;  // Hardened (score ~-26)
+        case 4: return 2;  // Violent (score ~-56)
+        case 2: return 3;  // Psycho (score ~-85)
         default: return -1;
     }
 }
@@ -485,6 +494,353 @@ std::string refillCurrentWeaponAmmo(bool zh) {
     return "";
 }
 
+namespace {
+
+constexpr uint32_t kWardrobeContainerHash = 0x350BCC77u;
+constexpr uint32_t kWardrobeAddReason     = 0xB6C80AC1u;
+constexpr uint32_t kWardrobeCtxReason     = 0x05A6C39Du;
+constexpr uint32_t kWardrobeUnk1C         = 0xC96FEC6Bu;
+
+struct alignas(8) InvAddTarget {
+    uint64_t parentGuidLo{};
+    uint64_t parentGuidHi{};
+    uint32_t slotHash{};
+    uint32_t pad{};
+};
+static_assert(sizeof(InvAddTarget) == 0x18);
+
+struct alignas(8) InvAddSubEntry {
+    void*         vtable{};      // +0x00 (gameBase + 0x0671A208)
+    uint64_t      unk08{};       // +0x08
+    uint32_t      innerCap{1};   // +0x10
+    uint32_t      innerCount{1}; // +0x14
+    InvAddTarget* innerPtr{};    // +0x18 -> &target
+    InvAddTarget  target{};      // +0x20 (0x18 bytes)
+};
+static_assert(sizeof(InvAddSubEntry) == 0x38);
+static_assert(offsetof(InvAddSubEntry, innerCap) == 0x10);
+static_assert(offsetof(InvAddSubEntry, innerPtr) == 0x18);
+static_assert(offsetof(InvAddSubEntry, target)   == 0x20);
+
+struct alignas(16) InvAddItemRequest {
+    void*           vtable{};                      // +0x00 (gameBase + 0x0655D0F0)
+    uint32_t        addReason{kWardrobeAddReason}; // +0x08
+    uint32_t        containerHash{kWardrobeContainerHash}; // +0x0C
+    uint32_t        contextReason{kWardrobeCtxReason};     // +0x10
+    uint8_t         flag14{1};                     // +0x14
+    uint8_t         pad15[3]{};                    // +0x15
+    uint32_t        itemHash{};                    // +0x18
+    uint32_t        unk1C{kWardrobeUnk1C};         // +0x1C
+    uint32_t        quantity{1};                   // +0x20
+    uint32_t        unk24{};                       // +0x24
+    uint32_t        unk28{};                       // +0x28
+    uint32_t        unk2C{};                       // +0x2C
+    uint32_t        subCap{4};                     // +0x30
+    uint32_t        subCount{1};                   // +0x34
+    InvAddSubEntry* subPtr{};                      // +0x38 -> &subItems[0]
+    InvAddSubEntry  subItems[4]{};                 // +0x40..0x11F
+    uint32_t        arr2Cap{4};                    // +0x120
+    uint32_t        arr2Count{0};                  // +0x124
+    void*           arr2Ptr{};                     // +0x128 -> &arr2Buf[0]
+    uint8_t         arr2Buf[0x60]{};               // +0x130..0x18F
+    uint8_t         tail[0x40]{};                  // +0x190..0x1CF
+};
+static_assert(offsetof(InvAddItemRequest, addReason)     == 0x08);
+static_assert(offsetof(InvAddItemRequest, containerHash) == 0x0C);
+static_assert(offsetof(InvAddItemRequest, itemHash)      == 0x18);
+static_assert(offsetof(InvAddItemRequest, quantity)      == 0x20);
+static_assert(offsetof(InvAddItemRequest, subCap)        == 0x30);
+static_assert(offsetof(InvAddItemRequest, subItems)      == 0x40);
+static_assert(offsetof(InvAddItemRequest, arr2Cap)       == 0x120);
+static_assert(offsetof(InvAddItemRequest, arr2Ptr)       == 0x128);
+static_assert(offsetof(InvAddItemRequest, arr2Buf)       == 0x130);
+static_assert(offsetof(InvAddItemRequest, tail)          == 0x190);
+static_assert(sizeof(InvAddItemRequest)                  == 0x1D0);
+
+int      g_slotCalibMode   = 0;  // 0=uncalibrated, 1=ItemDB offset, 2=Catalog prop key, -1=none
+int      g_itemDbSlotOff   = 0x18;
+uint32_t g_catSlotPropKey  = 0;
+
+__attribute__((noinline)) uintptr_t resolvePedInvSafe(Ped p) {
+    if (!g_gameBase || !isExecutableRva(kRvaResolvePed) || !isExecutableRva(kRvaGetPedInvComp)) return 0;
+    auto resolvePed = reinterpret_cast<void* (*)(const Ped*)>(g_gameBase + kRvaResolvePed);
+    auto getPedInv  = reinterpret_cast<void* (*)(uint32_t)>(g_gameBase + kRvaGetPedInvComp);
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafe = true;
+        uintptr_t ent = reinterpret_cast<uintptr_t>(resolvePed(&p));
+        uintptr_t inv = 0;
+        if (ent && isReadable(ent + 0x9C, sizeof(uint32_t))) {
+            uint32_t eid = 0;
+            memcpy(&eid, reinterpret_cast<const void*>(ent + 0x9C), sizeof(eid));
+            inv = reinterpret_cast<uintptr_t>(getPedInv(eid));
+        }
+        t_inSafe = false;
+        return inv;
+    }
+    return 0;
+}
+
+__attribute__((noinline)) uintptr_t lookupItemDbSafe(uint32_t itemHash) {
+    if (!g_gameBase || !itemHash || !isExecutableRva(kRvaItemDbLookup)) return 0;
+    auto fn = reinterpret_cast<void* (*)(uint32_t, uint32_t)>(g_gameBase + kRvaItemDbLookup);
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafe = true;
+        uintptr_t res = reinterpret_cast<uintptr_t>(fn(0u, itemHash));
+        t_inSafe = false;
+        return res;
+    }
+    return 0;
+}
+
+__attribute__((noinline)) uintptr_t lookupCatalogSafe(uint32_t itemHash) {
+    if (!g_gameBase || !itemHash || !isExecutableRva(kRvaCatalogLookup)) return 0;
+    uintptr_t mgr = 0;
+    if (!safeRead(reinterpret_cast<uintptr_t>(g_gameBase) + kRvaCatalogMgrPtr, mgr) || !mgr) return 0;
+    auto fn = reinterpret_cast<void* (*)(void*, uint32_t)>(g_gameBase + kRvaCatalogLookup);
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafe = true;
+        uintptr_t res = reinterpret_cast<uintptr_t>(fn(reinterpret_cast<void*>(mgr), itemHash));
+        t_inSafe = false;
+        return res;
+    }
+    return 0;
+}
+
+uint32_t readCatalogProp(uintptr_t catEntry, uint32_t targetKey) {
+    uintptr_t propHdr = 0;
+    if (!catEntry || !safeRead(catEntry, propHdr) || !propHdr) return 0;
+    uint16_t cnt = 0;
+    uintptr_t arr = 0;
+    if (!safeRead(propHdr + 0x10, cnt) || !safeRead(propHdr + 0x08, arr) || !arr || cnt > 256) return 0;
+    for (uint16_t i = 0; i < cnt; ++i) {
+        uint32_t kv[2]{};
+        if (safeRead(arr + static_cast<uintptr_t>(i) * 8, kv) && kv[0] == targetKey) {
+            return kv[1];
+        }
+    }
+    return 0;
+}
+
+void calibrateGarmentSlotLookup(uint32_t sampleItem, uint32_t sampleSlot) {
+    if (g_slotCalibMode != 0 || !sampleItem || !sampleSlot) return;
+
+    // 1. Try ItemDatabase entry offsets 0x00..0x7C
+    uintptr_t dbEntry = lookupItemDbSafe(sampleItem);
+    if (dbEntry) {
+        for (int off = 0; off <= 0x7C; off += 4) {
+            uint32_t v = 0;
+            if (safeRead(dbEntry + static_cast<uintptr_t>(off), v) && v == sampleSlot) {
+                g_slotCalibMode = 1;
+                g_itemDbSlotOff = off;
+                core::log("wardrobe: calibrated slot lookup -> ItemDB+0x%X (sample=0x%08X slot=0x%08X)",
+                          off, sampleItem, sampleSlot);
+                return;
+            }
+        }
+    }
+
+    // 2. Try Catalog entry property table
+    uintptr_t catEntry = lookupCatalogSafe(sampleItem);
+    uintptr_t propHdr = 0;
+    if (catEntry && safeRead(catEntry, propHdr) && propHdr) {
+        uint16_t cnt = 0;
+        uintptr_t arr = 0;
+        if (safeRead(propHdr + 0x10, cnt) && safeRead(propHdr + 0x08, arr) && arr && cnt <= 256) {
+            for (uint16_t i = 0; i < cnt; ++i) {
+                uint32_t kv[2]{};
+                if (safeRead(arr + static_cast<uintptr_t>(i) * 8, kv) && kv[1] == sampleSlot) {
+                    g_slotCalibMode  = 2;
+                    g_catSlotPropKey = kv[0];
+                    core::log("wardrobe: calibrated slot lookup -> Catalog prop 0x%08X (sample=0x%08X slot=0x%08X)",
+                              kv[0], sampleItem, sampleSlot);
+                    return;
+                }
+            }
+        }
+    }
+
+    g_slotCalibMode = -1;
+    core::log("wardrobe: slot lookup calibration fell back to default (sample=0x%08X slot=0x%08X db=0x%llX cat=0x%llX)",
+              sampleItem, sampleSlot,
+              static_cast<unsigned long long>(dbEntry),
+              static_cast<unsigned long long>(catEntry));
+}
+
+uint32_t resolveGarmentSlotHash(uint32_t itemHash) {
+    if (g_slotCalibMode == 1) {
+        uintptr_t e = lookupItemDbSafe(itemHash);
+        uint32_t slot = 0;
+        if (e && safeRead(e + static_cast<uintptr_t>(g_itemDbSlotOff), slot) && slot) return slot;
+    } else if (g_slotCalibMode == 2) {
+        uintptr_t e = lookupCatalogSafe(itemHash);
+        uint32_t slot = readCatalogProp(e, g_catSlotPropKey);
+        if (slot) return slot;
+    }
+    // Fallback: check ItemDB+0x18
+    uintptr_t e = lookupItemDbSafe(itemHash);
+    uint32_t slot = 0;
+    if (e && safeRead(e + 0x18, slot) && slot) return slot;
+    return 0;
+}
+
+__attribute__((noinline)) bool submitWardrobeItemSafe(uintptr_t invPtr,
+                                                      uint64_t wardrobeGuidLo,
+                                                      uint64_t wardrobeGuidHi,
+                                                      uint32_t itemHash,
+                                                      uint32_t slotHash,
+                                                      uint32_t invalidTx,
+                                                      uint32_t& outTxId) {
+    outTxId = invalidTx;
+    if (!g_gameBase || !invPtr || !itemHash) return false;
+    if (!isExecutableRva(kRvaInvAddItem) || !isExecutableRva(kRvaInvAddItemDtor)) return false;
+
+    InvAddItemRequest req{};
+    req.vtable = g_gameBase + kRvaInvAddReqVtbl;
+    req.itemHash = itemHash;
+    req.subPtr   = &req.subItems[0];
+    req.arr2Ptr  = &req.arr2Buf[0];
+
+    if (slotHash != 0) {
+        req.subCount = 1;
+        req.subItems[0].vtable              = g_gameBase + kRvaInvAddSubVtbl;
+        req.subItems[0].innerCap            = 1;
+        req.subItems[0].innerCount          = 1;
+        req.subItems[0].innerPtr            = &req.subItems[0].target;
+        req.subItems[0].target.parentGuidLo = wardrobeGuidLo;
+        req.subItems[0].target.parentGuidHi = wardrobeGuidHi;
+        req.subItems[0].target.slotHash     = slotHash;
+    } else {
+        req.subCount = 0;
+    }
+
+    auto addItemFn = reinterpret_cast<void (*)(void*, uint32_t*, InvAddItemRequest*, uint8_t)>(
+        g_gameBase + kRvaInvAddItem);
+    auto dtorFn = reinterpret_cast<void (*)(InvAddItemRequest*)>(
+        g_gameBase + kRvaInvAddItemDtor);
+
+    uint32_t tx = invalidTx;
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafe = true;
+        addItemFn(reinterpret_cast<void*>(invPtr), &tx, &req, 0);
+        dtorFn(&req);
+        t_inSafe = false;
+        outTxId = tx;
+        return tx != invalidTx;
+    }
+    core::log("wardrobe: InvAddItem faulted (0x%08lX) item=0x%08X slot=0x%08X", t_fault, itemHash, slotHash);
+    return false;
+}
+
+}  // namespace
+
+bool isWardrobeGrantAvailable() {
+    return core::gameBuild() == kKnownBuild &&
+           g_gameBase != nullptr &&
+           isExecutableRva(kRvaResolvePed) &&
+           isExecutableRva(kRvaGetPedInvComp) &&
+           isExecutableRva(kRvaInvAddItem) &&
+           isExecutableRva(kRvaInvAddItemDtor);
+}
+
+WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
+    WardrobeGrantResult res{};
+    if (!isWardrobeGrantAvailable() || !items || count <= 0) return res;
+
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return res;
+
+    uintptr_t invPtr = resolvePedInvSafe(p);
+    if (!invPtr) return res;
+
+    uint32_t invalidTx = 0;
+    if (!safeRead(reinterpret_cast<uintptr_t>(g_gameBase) + kRvaInvalidTx, invalidTx)) return res;
+
+    // Locate Wardrobe root container (cat 4, itemHash == 0x350BCC77)
+    uintptr_t wardrobeNode = 0;
+    for (int cat : {4, 0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12}) {
+        uintptr_t root = 0;
+        if (!safeRead(invPtr + 0x70 + static_cast<uintptr_t>(cat) * 8, root) || !root) continue;
+        uintptr_t meta = 0;
+        uint32_t hash = 0;
+        if (safeRead(root + 0x38, meta) && meta && safeRead(meta + 0x08, hash) && hash == kWardrobeContainerHash) {
+            wardrobeNode = root;
+            break;
+        }
+    }
+    if (!wardrobeNode) {
+        core::log("wardrobe: container 0x%08X not found in PedInventory 0x%llX",
+                  kWardrobeContainerHash, static_cast<unsigned long long>(invPtr));
+        return res;
+    }
+
+    uint64_t guidLo = 0, guidHi = 0;
+    uint16_t childCnt = 0;
+    uintptr_t childArr = 0;
+    if (!safeRead(wardrobeNode + 0x20, guidLo) || !safeRead(wardrobeNode + 0x28, guidHi)) return res;
+    safeRead(wardrobeNode + 0x10, childCnt);
+    safeRead(wardrobeNode + 0x08, childArr);
+
+    // Collect already-owned garments & calibrate slot lookup from an existing owned piece
+    std::unordered_set<uint32_t> owned;
+    uint32_t calibItem = 0, calibSlot = 0;
+    if (childCnt > 0 && childCnt <= 2048 && childArr) {
+        for (uint16_t i = 0; i < childCnt; ++i) {
+            uintptr_t ch = 0;
+            if (!safeRead(childArr + static_cast<uintptr_t>(i) * 8, ch) || !ch) continue;
+            uintptr_t meta = 0;
+            uint32_t h = 0, s = 0;
+            if (safeRead(ch + 0x38, meta) && meta && safeRead(meta + 0x08, h) && h) {
+                owned.insert(h);
+                if (!calibItem && safeRead(ch + 0x40, s) && s == 0x025DD593u) {
+                    calibItem = h;
+                    calibSlot = s;
+                }
+            }
+        }
+        if (!calibItem) {
+            for (uint16_t i = 0; i < childCnt && !calibItem; ++i) {
+                uintptr_t ch = 0;
+                uintptr_t meta = 0;
+                uint32_t h = 0, s = 0;
+                if (safeRead(childArr + static_cast<uintptr_t>(i) * 8, ch) && ch &&
+                    safeRead(ch + 0x38, meta) && meta && safeRead(meta + 0x08, h) && h &&
+                    safeRead(ch + 0x40, s) && s) {
+                    calibItem = h;
+                    calibSlot = s;
+                }
+            }
+        }
+    }
+    if (g_slotCalibMode == 0 && calibItem && calibSlot) {
+        calibrateGarmentSlotLookup(calibItem, calibSlot);
+    }
+
+    for (int i = 0; i < count; ++i) {
+        uint32_t item = items[i];
+        if (!item) continue;
+        if (owned.count(item)) {
+            res.alreadyOwned++;
+            continue;
+        }
+        uint32_t slot = resolveGarmentSlotHash(item);
+        uint32_t txId = invalidTx;
+        bool ok = submitWardrobeItemSafe(invPtr, guidLo, guidHi, item, slot, invalidTx, txId);
+        if (!ok && slot != 0) {
+            // Retry with slot=0 (auto-slot) in case the calibrated slot wasn't accepted
+            ok = submitWardrobeItemSafe(invPtr, guidLo, guidHi, item, 0, invalidTx, txId);
+        }
+        if (ok) {
+            res.granted++;
+            owned.insert(item);
+            core::log("wardrobe: granted item=0x%08X slot=0x%08X -> tx=0x%08X", item, slot, txId);
+        } else {
+            res.unsupported++;
+            core::log("wardrobe: skipped/rejected item=0x%08X slot=0x%08X", item, slot);
+        }
+    }
+    return res;
+}
+
 void tick() {
     ULONGLONG now = GetTickCount64();
 
@@ -527,7 +883,7 @@ void tick() {
             core::log("progress: criminal profile unconfirmed char=%d target=%d raw=%d", ch, task.target, raw);
             overlay::toast(task.zh ? "犯罪侧写更新未确认" : "Criminal profile update unconfirmed");
         } else if (task.steps >= 6) {
-            static constexpr float kScores[4] = {-85.0f, -56.0f, -26.0f, 0.0f};
+            static constexpr float kScores[4] = {0.0f, -26.0f, -56.0f, -85.0f};
             N::VI_SET_CRIMINAL_PROFILE_SCORE(kCharKeys[ch], kScores[task.target]);
             task.fallback = true;
             task.due      = now + 1500;
@@ -535,7 +891,7 @@ void tick() {
             if (N::VI_GET_CRIMINAL_PROFILE_STATE(kCharKeys[ch]) == 3) {
                 N::VI_RESET_CRIMINAL_PROFILE_STATE(kCharKeys[ch], 0);
             }
-            uint32_t action = (mapped < task.target) ? 0xA03E7082u : (raw == 4 ? 0x6D9937B9u : 0x5BF31C91u);
+            uint32_t action = (mapped > task.target) ? 0xA03E7082u : (raw == 4 ? 0x6D9937B9u : 0x5BF31C91u);
             N::VI_TRIGGER_CRIMINAL_PROFILE_EVENT(kCharKeys[ch], action, Vector3{});
             task.steps++;
             task.due = now + 1500;

@@ -26,6 +26,8 @@ constexpr uint64_t kApplyAppearance    = 0xCB938A84ADA7AA53ull;
 constexpr uint32_t kTaskGenericId      = 0x8000002Fu;
 constexpr uint32_t kLookTaskModIdx     = 0x0F80u;
 constexpr uint32_t kBaseVariantHash    = 0x44E21C90u;  // joaat("base")
+constexpr uint64_t kJasonModelKey      = 0xFBF1DAE41545B75Dull;  // player_story000_01
+constexpr uint64_t kLuciaModelKey      = 0x6B13B6B43F959856ull;  // player_story000_00
 constexpr uint32_t kRolePoliceVehicles = 0x970DA494u;
 constexpr uint32_t kSetPolicePatrol    = 0xE7E465F8u;  // Trace-proven police Lowline/Montagne set
 constexpr int      kMaxFrames          = 300;
@@ -78,9 +80,14 @@ std::vector<SettlingVehicle> g_settlingVehs;
 Vehicle                      g_lastSpawnedVeh{};
 Vehicle                      g_lastPoliceVeh{};
 
-PendingLook g_pendingLook;
-uint32_t    g_savedLookReq = 0;
-bool        g_hasSavedLook = false;
+struct SavedLookSlot {
+    bool     valid = false;
+    uint32_t req   = 0;
+    uint64_t model = 0;
+};
+
+PendingLook   g_pendingLook;
+SavedLookSlot g_savedLooks[3];  // indexed by static_cast<int>(Protagonist)
 
 thread_local bool    t_inSafe  = false;
 thread_local jmp_buf t_safeJmp;
@@ -342,17 +349,34 @@ float forwardDistanceFor(VehKind kind) {
     return 6.0f;
 }
 
+Protagonist identifyProtagonist(Ped p) {
+    if (!p.valid()) return Protagonist::Unknown;
+    uint64_t model = N::GET_ENTITY_MODEL(p);
+    if (model == kJasonModelKey) return Protagonist::Jason;
+    if (model == kLuciaModelKey) return Protagonist::Lucia;
+    return N::IS_PED_MALE(p) ? Protagonist::Jason : Protagonist::Lucia;
+}
+
 bool ensureSavedLook(Ped p) {
-    if (g_hasSavedLook) return true;
+    Protagonist who = identifyProtagonist(p);
+    auto& slot = g_savedLooks[static_cast<int>(who)];
+    uint64_t model = N::GET_ENTITY_MODEL(p);
+    if (slot.valid && slot.model == model) return true;
     uint32_t req = N::CREATE_APPEARANCE_REQUEST();
     if ((req & 0xFFFFu) == 0xFFFFu) return false;
     if (!N::CAPTURE_PED_LOOK_FULL(p, req)) {
         N::RELEASE_APPEARANCE_REQUEST(req);
         return false;
     }
-    g_savedLookReq = req;
-    g_hasSavedLook = true;
-    core::log("appearance: saved original look in req=0x%X", req);
+    if (slot.valid && slot.req) {
+        N::RELEASE_APPEARANCE_REQUEST(slot.req);
+    }
+    slot.valid = true;
+    slot.req   = req;
+    slot.model = model;
+    core::log("appearance: saved original look for %s in req=0x%X (model=0x%016llX)",
+              who == Protagonist::Jason ? "Jason" : (who == Protagonist::Lucia ? "Lucia" : "Other"),
+              req, static_cast<unsigned long long>(model));
     return true;
 }
 
@@ -421,8 +445,16 @@ bool isAvailable() {
     return g_pinFn != nullptr && g_unpinFn != nullptr && core::nativeExists(kCreateVehicle);
 }
 
+Protagonist currentProtagonist() {
+    return identifyProtagonist(N::PLAYER_PED_ID());
+}
+
 bool hasSavedLook() {
-    return g_hasSavedLook;
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return false;
+    Protagonist who = identifyProtagonist(p);
+    const auto& slot = g_savedLooks[static_cast<int>(who)];
+    return slot.valid && slot.model == N::GET_ENTITY_MODEL(p);
 }
 
 bool isInSpawnedPoliceCar() {
@@ -558,7 +590,7 @@ std::string requestPoliceCar(bool useLocalJurisdiction, const std::string& label
 }
 
 std::string applyGarments(const uint32_t* items, int count, const std::string& label,
-                          bool cleanStart, bool zh) {
+                          bool cleanStart, bool zh, Protagonist requiredChar) {
     if (!isAvailable() || !core::nativeExists(kFinalizeAppearance) || !core::nativeExists(kApplyAppearance)) {
         return zh ? "换装接口未就绪" : "Appearance natives not ready";
     }
@@ -567,6 +599,18 @@ std::string applyGarments(const uint32_t* items, int count, const std::string& l
     }
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+
+    if (requiredChar != Protagonist::Unknown) {
+        Protagonist actual = identifyProtagonist(p);
+        if (actual != requiredChar) {
+            return zh ? (requiredChar == Protagonist::Jason
+                             ? "该套装仅限杰森穿戴，请先切换为杰森或返回刷新"
+                             : "该套装仅限露西亚穿戴，请先切换为露西亚或返回刷新")
+                      : (requiredChar == Protagonist::Jason
+                             ? "Jason-only outfit — switch to Jason first"
+                             : "Lucia-only outfit — switch to Lucia first");
+        }
+    }
 
     ensureSavedLook(p);
 
@@ -653,27 +697,34 @@ std::string saveCurrentLook(bool zh) {
         N::RELEASE_APPEARANCE_REQUEST(req);
         return zh ? "无法保存当前穿搭" : "Failed to capture current look";
     }
-    if (g_hasSavedLook && g_savedLookReq) {
-        N::RELEASE_APPEARANCE_REQUEST(g_savedLookReq);
+    Protagonist who = identifyProtagonist(p);
+    auto& slot = g_savedLooks[static_cast<int>(who)];
+    if (slot.valid && slot.req) {
+        N::RELEASE_APPEARANCE_REQUEST(slot.req);
     }
-    g_savedLookReq = req;
-    g_hasSavedLook = true;
+    slot.valid = true;
+    slot.req   = req;
+    slot.model = N::GET_ENTITY_MODEL(p);
     return "";
 }
 
 std::string restoreSavedLook(bool zh) {
-    if (!g_hasSavedLook || !g_savedLookReq) {
-        return zh ? "尚未保存原穿搭" : "No saved outfit yet";
-    }
     if (g_pendingLook.phase != LookPhase::Idle) {
         return zh ? "上一套服装正在处理中，请稍候" : "Previous outfit change still in progress";
     }
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
 
-    uint32_t req = g_savedLookReq;
-    g_savedLookReq = 0;
-    g_hasSavedLook = false;
+    Protagonist who = identifyProtagonist(p);
+    auto& slot = g_savedLooks[static_cast<int>(who)];
+    if (!slot.valid || !slot.req || slot.model != N::GET_ENTITY_MODEL(p)) {
+        return zh ? "尚未保存当前主角的原穿搭" : "No saved outfit for current protagonist";
+    }
+
+    uint32_t req = slot.req;
+    slot.req   = 0;
+    slot.valid = false;
+    slot.model = 0;
     return startFinalizeAndApply(p, req, zh ? "恢复原穿搭" : "Original Outfit", zh);
 }
 
@@ -771,7 +822,13 @@ void tick(bool vehGod) {
             }
 
             Ped p = N::PLAYER_PED_ID();
-            if (!p.valid()) p = g_pendingLook.targetPed;
+            if (!p.valid() || p != g_pendingLook.targetPed) {
+                N::RELEASE_APPEARANCE_REQUEST(g_pendingLook.req);
+                g_pendingLook.phase = LookPhase::Idle;
+                core::log("appearance: aborted '%s' because player ped changed mid-apply", g_pendingLook.label.c_str());
+                overlay::toast(g_pendingLook.zh ? "角色已切换，已取消换装" : "Protagonist changed; outfit cancelled");
+                return;
+            }
 
             core::nativeInit(kApplyAppearance);
             core::nativePush64(p.a);
