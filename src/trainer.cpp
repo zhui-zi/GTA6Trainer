@@ -542,11 +542,13 @@ void tickContinuousFeatures() {
 
     if (g_st.autoRefillCash && cash::isAvailable()) {
         ULONGLONG now = GetTickCount64();
-        if (now - g_lastAutoCashMs >= 3000) {
+        if (now >= g_lastAutoCashMs) {
             int64_t cur = cash::getCash();
             if (cur >= 0 && cur < 15000) {
-                g_lastAutoCashMs = now;
-                cash::addStoryCash();
+                std::string err = cash::addStoryCash();
+                g_lastAutoCashMs = now + (err.empty() ? 10000 : 15000);
+            } else {
+                g_lastAutoCashMs = now + 3000;
             }
         }
     }

@@ -71,6 +71,7 @@ PVOID g_vehHandle = nullptr;
 std::mutex g_faultMutex;
 std::unordered_map<uint64_t, int> g_faultRun;
 std::unordered_set<uint64_t>      g_warned;
+std::atomic<bool>                 g_anyFault{false};
 
 // Input state & hooks (block game input while menu is open)
 bool g_keyCur[256]  = {};
@@ -412,7 +413,7 @@ bool isElectedThread(int64_t frame, int64_t thread) {
     return g_chosen == thread;
 }
 
-void tryHookSdl3() {
+void tryHookSdl3(bool enableNow = true) {
     if (g_sdlHooked) return;
     HMODULE sdl = GetModuleHandleW(L"SDL3.dll");
     if (!sdl) return;
@@ -422,7 +423,7 @@ void tryHookSdl3() {
         void* tramp = nullptr;
         if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlGetGamepadButton), &tramp) == MH_OK) {
             g_origSdlGetBtn = reinterpret_cast<SdlGetBtnFn>(tramp);
-            if (MH_EnableHook(fn) == MH_OK) {
+            if (!enableNow || MH_EnableHook(fn) == MH_OK) {
                 any = true;
                 log("Hooked SDL3.dll!SDL_GetGamepadButton");
             } else {
@@ -435,7 +436,7 @@ void tryHookSdl3() {
         void* tramp = nullptr;
         if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlGetKeyboardState), &tramp) == MH_OK) {
             g_origSdlGetKbState = reinterpret_cast<SdlGetKbStateFn>(tramp);
-            if (MH_EnableHook(fn) == MH_OK) {
+            if (!enableNow || MH_EnableHook(fn) == MH_OK) {
                 any = true;
                 log("Hooked SDL3.dll!SDL_GetKeyboardState");
             } else {
@@ -448,7 +449,7 @@ void tryHookSdl3() {
         void* tramp = nullptr;
         if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlPollEvent), &tramp) == MH_OK) {
             g_origSdlPollEvent = reinterpret_cast<SdlPollEventFn>(tramp);
-            if (MH_EnableHook(fn) == MH_OK) {
+            if (!enableNow || MH_EnableHook(fn) == MH_OK) {
                 any = true;
                 log("Hooked SDL3.dll!SDL_PollEvent");
             } else {
@@ -467,24 +468,21 @@ void initInputHooks() {
             void* tramp = nullptr;
             if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkGetAsyncKeyState), &tramp) == MH_OK) {
                 g_origGetAsyncKeyState = reinterpret_cast<GetAsyncKeyStateFn>(tramp);
-                if (MH_EnableHook(fn) == MH_OK) log("Hooked user32!GetAsyncKeyState");
-                else g_origGetAsyncKeyState = GetAsyncKeyState;
+                log("Prepared hook user32!GetAsyncKeyState");
             }
         }
         if (void* fn = reinterpret_cast<void*>(GetProcAddress(user32, "GetKeyState"))) {
             void* tramp = nullptr;
             if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkGetKeyState), &tramp) == MH_OK) {
                 g_origGetKeyState = reinterpret_cast<GetKeyStateFn>(tramp);
-                if (MH_EnableHook(fn) == MH_OK) log("Hooked user32!GetKeyState");
-                else g_origGetKeyState = GetKeyState;
+                log("Prepared hook user32!GetKeyState");
             }
         }
         if (void* fn = reinterpret_cast<void*>(GetProcAddress(user32, "GetKeyboardState"))) {
             void* tramp = nullptr;
             if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkGetKeyboardState), &tramp) == MH_OK) {
                 g_origGetKeyboardState = reinterpret_cast<GetKeyboardStateFn>(tramp);
-                if (MH_EnableHook(fn) == MH_OK) log("Hooked user32!GetKeyboardState");
-                else { g_origGetKeyboardState = nullptr; MH_RemoveHook(fn); }
+                log("Prepared hook user32!GetKeyboardState");
             }
         }
     }
@@ -497,8 +495,7 @@ void initInputHooks() {
             void* tramp = nullptr;
             if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkXInputGetState), &tramp) == MH_OK) {
                 g_origXInputGetState = reinterpret_cast<XInputGetStateFn>(tramp);
-                if (MH_EnableHook(fn) == MH_OK) log("Hooked XInputGetState");
-                else g_origXInputGetState = reinterpret_cast<XInputGetStateFn>(fn);
+                log("Prepared hook XInputGetState");
             } else {
                 g_origXInputGetState = reinterpret_cast<XInputGetStateFn>(fn);
             }
@@ -508,19 +505,24 @@ void initInputHooks() {
             void* tramp = nullptr;
             if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkXInputGetStateEx), &tramp) == MH_OK) {
                 g_origXInputGetStateEx = reinterpret_cast<XInputGetStateFn>(tramp);
-                if (MH_EnableHook(fn) == MH_OK) log("Hooked XInputGetStateEx");
-                else { g_origXInputGetStateEx = nullptr; MH_RemoveHook(fn); }
+                log("Prepared hook XInputGetStateEx");
             }
         }
     }
-    tryHookSdl3();
+    tryHookSdl3(false);
 }
 
 void pollInput() {
-    tryHookSdl3();
-    memcpy(g_keyPrev, g_keyCur, sizeof(g_keyCur));
-    for (int vk = 1; vk < 256; ++vk) {
-        g_keyCur[vk] = (g_origGetAsyncKeyState(vk) & 0x8000) != 0;
+    tryHookSdl3(true);
+    static constexpr int kTrackedKeys[] = {
+        VK_F5, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+        VK_NUMPAD8, VK_NUMPAD2, VK_NUMPAD4, VK_NUMPAD6, VK_NUMPAD5, VK_NUMPAD0,
+        VK_RETURN, VK_BACK, VK_ESCAPE,
+        VK_SHIFT, VK_CONTROL, VK_SPACE, 'W', 'A', 'S', 'D'
+    };
+    for (int vk : kTrackedKeys) {
+        g_keyPrev[vk] = g_keyCur[vk];
+        g_keyCur[vk]  = (g_origGetAsyncKeyState(vk) & 0x8000) != 0;
     }
     g_padPrev = g_padCur;
     g_padCur = 0;
@@ -611,8 +613,8 @@ DWORD WINAPI initThread(LPVOID) {
         log("ERROR: MH_CreateHook failed");
         return 1;
     }
-    if (MH_EnableHook(reinterpret_cast<LPVOID>(itPed->second)) != MH_OK) {
-        log("ERROR: MH_EnableHook failed");
+    if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
+        log("ERROR: MH_EnableHook(MH_ALL_HOOKS) failed");
         return 1;
     }
 
@@ -684,9 +686,10 @@ uint64_t* nativeCall() {
         return g_ret;
     }
 
-    {
+    if (g_anyFault.load(std::memory_order_relaxed)) {
         std::lock_guard<std::mutex> lock(g_faultMutex);
-        if (g_faultRun[g_id] >= kFaultCutoff) return g_ret;
+        auto fit = g_faultRun.find(g_id);
+        if (fit != g_faultRun.end() && fit->second >= kFaultCutoff) return g_ret;
     }
 
     NativeHandler fn = (g_id == kPlayerPedId && g_origPlayerPedId) ? g_origPlayerPedId : it->second;
@@ -703,6 +706,7 @@ uint64_t* nativeCall() {
     }
 
     if (fault != 0) {
+        g_anyFault.store(true, std::memory_order_relaxed);
         std::lock_guard<std::mutex> lock(g_faultMutex);
         int& run = g_faultRun[g_id];
         run++;
@@ -712,7 +716,7 @@ uint64_t* nativeCall() {
         if (run == kFaultCutoff) {
             log("Native 0x%016llX disabled after %d consecutive faults", static_cast<unsigned long long>(g_id), kFaultCutoff);
         }
-    } else {
+    } else if (g_anyFault.load(std::memory_order_relaxed)) {
         std::lock_guard<std::mutex> lock(g_faultMutex);
         auto fit = g_faultRun.find(g_id);
         if (fit != g_faultRun.end()) fit->second = 0;
@@ -738,7 +742,9 @@ void setInputBlocked(bool blocked) {
 
 void start(HMODULE) {
     initDataDir();
-    std::wstring logPath = g_dataDir + L"\\GTA6Trainer.log";
+    std::wstring logPath  = g_dataDir + L"\\GTA6Trainer.log";
+    std::wstring prevPath = g_dataDir + L"\\GTA6Trainer.prev.log";
+    MoveFileExW(logPath.c_str(), prevPath.c_str(), MOVEFILE_REPLACE_EXISTING);
     g_logFile = _wfopen(logPath.c_str(), L"w");
     log("GTA6Trainer v1.0.0 starting (XSEmuLauncher plugin)");
     g_running.store(true);

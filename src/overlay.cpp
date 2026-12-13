@@ -136,16 +136,20 @@ DWORD WINAPI overlayThread(LPVOID) {
     D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2dFactory);
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&dwFactory));
 
-    if (d2dFactory) {
+    auto createRenderTarget = [&]() {
+        if (brush) { brush->Release(); brush = nullptr; }
+        if (rt) { rt->Release(); rt = nullptr; }
+        if (!d2dFactory) return;
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
             96.0f, 96.0f, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_FEATURE_LEVEL_DEFAULT);
         if (SUCCEEDED(d2dFactory->CreateDCRenderTarget(&props, &rt)) && rt) {
             rt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush);
             rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         }
-    }
+    };
+    createRenderTarget();
 
     std::unordered_map<FormatKey, IDWriteTextFormat*, FormatKeyHash> formats;
     auto getFormat = [&](float sizePx, int align, bool bold) -> IDWriteTextFormat* {
@@ -170,17 +174,22 @@ DWORD WINAPI overlayThread(LPVOID) {
         return fmt;
     };
 
-    HDC     memDC  = CreateCompatibleDC(nullptr);
-    HBITMAP dib    = nullptr;
-    void*   pixels = nullptr;
-    int     dibW   = 0;
-    int     dibH   = 0;
-    bool    shown  = false;
+    HDC     memDC   = CreateCompatibleDC(nullptr);
+    HGDIOBJ origBmp = nullptr;
+    HBITMAP dib     = nullptr;
+    void*   pixels  = nullptr;
+    int     dibW    = 0;
+    int     dibH    = 0;
+    bool    shown   = false;
 
     auto ensureDib = [&](int w, int h) -> bool {
         if (w <= 0 || h <= 0) return false;
         if (dib && dibW == w && dibH == h) return true;
-        if (dib) { DeleteObject(dib); dib = nullptr; }
+        if (dib) {
+            if (origBmp) SelectObject(memDC, origBmp);
+            DeleteObject(dib);
+            dib = nullptr;
+        }
         BITMAPINFO bi{};
         bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
         bi.bmiHeader.biWidth       = w;
@@ -190,7 +199,8 @@ DWORD WINAPI overlayThread(LPVOID) {
         bi.bmiHeader.biCompression = BI_RGB;
         dib = CreateDIBSection(memDC, &bi, DIB_RGB_COLORS, &pixels, nullptr, 0);
         if (!dib) return false;
-        SelectObject(memDC, dib);
+        HGDIOBJ prev = SelectObject(memDC, dib);
+        if (!origBmp) origBmp = prev;
         dibW = w;
         dibH = h;
         return true;
@@ -309,7 +319,9 @@ DWORD WINAPI overlayThread(LPVOID) {
                         }
                     }
                 }
-                rt->EndDraw();
+                if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
+                    createRenderTarget();
+                }
             }
         }
 
@@ -336,7 +348,10 @@ DWORD WINAPI overlayThread(LPVOID) {
     if (rt) rt->Release();
     if (dwFactory) dwFactory->Release();
     if (d2dFactory) d2dFactory->Release();
-    if (dib) DeleteObject(dib);
+    if (dib) {
+        if (origBmp && memDC) SelectObject(memDC, origBmp);
+        DeleteObject(dib);
+    }
     if (memDC) DeleteDC(memDC);
     if (hwnd) DestroyWindow(hwnd);
     UnregisterClassW(kWndClass, wc.hInstance);
