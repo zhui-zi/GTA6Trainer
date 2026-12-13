@@ -78,7 +78,6 @@ inline constexpr uint32_t kSetSwat[] = {
 inline constexpr uint32_t kSetSoldier[] = {
     0x2A8B7F69u,  // Black Long Sleeve Tactical Top
     0x03FC7FC1u,  // Earthy Green Body Armor
-    0x54C397B0u,  // Military Duty Belt
     0x960AC1F8u,  // Tactical Over-Ear Headset
     0x89174C8Cu,  // Tactical Gloves
     0x1915B216u,  // Kneepad Utility Cargos (Earthy Green Camo)
@@ -142,7 +141,6 @@ inline constexpr uint32_t kSetBodyguard[] = {
 inline constexpr uint32_t kSetDesertSpecOps[] = {
     0xFB5F68F6u,  // Henley Top (Taupe) — arm-safe under Body Armor
     0xCF6B169Fu,  // Body Armor (Brown)
-    0x54C397B0u,  // Military Duty Belt
     0x960AC1F8u,  // Tactical Over-Ear Headset
     0x0EFB4F91u,  // Neck Gaiter (Beige & Green Camo)
     0x89174C8Cu,  // Tactical Gloves
@@ -153,7 +151,6 @@ inline constexpr uint32_t kSetDesertSpecOps[] = {
 inline constexpr uint32_t kSetUrbanSpecOps[] = {
     0xE244EEE5u,  // Eris Origins Long Sleeve Top (Gray) — arm-safe under Body Armor
     0x63EEBFA8u,  // Body Armor (Black)
-    0x54C397B0u,  // Military Duty Belt
     0x960AC1F8u,  // Tactical Over-Ear Headset
     0x75549C46u,  // Neck Gaiter (Black)
     0x23AB051Fu,  // Wrap Shades (Gray Camo)
@@ -166,7 +163,6 @@ inline constexpr uint32_t kSetNightGhost[] = {
     0xA71F3E5Du,  // Aimtru Boonie Hat (Black)
     0x2A8B7F69u,  // Black Long Sleeve Tactical Top
     0x63EEBFA8u,  // Body Armor (Black)
-    0x54C397B0u,  // Military Duty Belt
     0x75549C46u,  // Neck Gaiter (Black)
     0x67BE753Au,  // Shield Aviators (Black & Black)
     0x89174C8Cu,  // Tactical Gloves
@@ -178,7 +174,6 @@ inline constexpr uint32_t kSetWoodlandCommando[] = {
     0xBE055882u,  // Army Cap (Earthy Green)
     0x9319F3EAu,  // Military Shirt (Gray Moss)
     0x03FC7FC1u,  // Body Armor (Earthy Green)
-    0x54C397B0u,  // Military Duty Belt
     0x6412F9C3u,  // Neck Gaiter (Dark Olive)
     0x960AC1F8u,  // Tactical Over-Ear Headset
     0x89174C8Cu,  // Tactical Gloves
@@ -190,7 +185,6 @@ inline constexpr uint32_t kSetUsArmyInfantry[] = {
     0x95440700u,  // Army Cap (Earthy Camo)
     0xF207AA60u,  // US Army Jacket (Worn Beige)
     0xDD566590u,  // Black Tank Top
-    0x54C397B0u,  // Military Duty Belt
     0x89174C8Cu,  // Tactical Gloves
     0x0D079399u,  // Large Pocket Cargos (Khaki Digital Camo)
     0x28179FECu,  // Lightweight Hiking Boots (Tan)
@@ -200,7 +194,6 @@ inline constexpr uint32_t kSetJungleAssault[] = {
     0x594D7B7Au,  // ARM Boonie Hat (Earthy Green)
     0xACAED6BDu,  // Jungle Jacket (Green Duck Camo)
     0x64DD5A9Bu,  // Fitted Tank (Olive)
-    0x54C397B0u,  // Military Duty Belt
     0x1839620Du,  // Neck Gaiter (Green Duck Camo)
     0x89174C8Cu,  // Tactical Gloves
     0x64F1C9CDu,  // Pocket Utility Cargos (Olive Duck Camo)
@@ -211,7 +204,6 @@ inline constexpr uint32_t kSetMarineDigital[] = {
     0x2900AE77u,  // Army Cap (Black)
     0x9319F3EAu,  // Military Shirt (Gray Moss)
     0x63EEBFA8u,  // Body Armor (Black)
-    0x54C397B0u,  // Military Duty Belt
     0x4665B0C8u,  // Shooting Glasses (Leafy Camo & Brown)
     0x89174C8Cu,  // Tactical Gloves
     0xC2087F54u,  // Slim Fit Cargos (Green Digital Camo)
@@ -233,20 +225,20 @@ inline constexpr OutfitPreset kPresetCat0[] = {
     {"高速州警修身制服 (冰蓝衬衫+黑修身裤)", "Highway Trooper (Slim)",    kSetHighwayCop,      7},
     {"VCPD 黑色战术警官 (黑修身+防弹衣+腰带)","VCPD Tactical Duty Officer",kSetTacticalCop,     8},
     {"SWAT 重装特警 (护甲+护臂+护膝裤)",     "SWAT Heavy Tactical",       kSetSwat,            7},
-    {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)",   "Military Tactical Soldier", kSetSoldier,         7},
+    {"特种兵迷彩套装 (军绿防弹衣+迷彩裤)",   "Military Tactical Soldier", kSetSoldier,         6},
     {"丛林侦察狙击手 (奔尼帽+林地迷彩)",     "Jungle Recon Sniper",       kSetJungleSniper,    6},
     {"劫匪蒙面套装 (曲棍球面具+防弹衣)",     "Heist Masked Robber",       kSetHeist,           6},
     {"便衣侦探套装 (野战夹克+耳麦+墨镜)",     "Undercover Detective",      kSetDetective,       7},
     {"特勤防弹便衣 (黑防弹衣+黑战术裤)",     "Plainclothes Tactical",     kSetTacticalPlain,   6},
     {"军旅野战风衣 (迷彩军帽+卡其迷彩裤)",   "Army Field Windbreaker",    kSetArmyField,       5},
     {"黑衣武装保镖 (黑防弹衣+全黑护目镜)",   "Armored Black Bodyguard",   kSetBodyguard,       6},
-    {"沙漠特种兵 (棕迷彩作战服+沙色防弹衣)", "Desert Special Ops",        kSetDesertSpecOps,   8},
-    {"都市反恐特种兵 (灰迷彩作战服+黑护甲)", "Urban Grey Spec-Ops",       kSetUrbanSpecOps,    9},
-    {"暗夜幽灵特种兵 (黑奔尼帽+黑面罩全黑)", "Night Ops Ghost",           kSetNightGhost,      9},
-    {"重装林地特种兵 (军绿军帽+深橄榄护膝)", "Woodland Heavy Commando",   kSetWoodlandCommando,9},
-    {"美军常规陆军 (沙色美军夹克+数码迷彩)", "U.S. Army Infantry",        kSetUsArmyInfantry,  7},
-    {"丛林野战突击兵 (绿鸭迷彩夹克+奔尼帽)", "Jungle Field Assault",      kSetJungleAssault,   8},
-    {"海军陆战队 (军装衬衫+绿数码迷彩+军靴)","Marine Digital Camo",       kSetMarineDigital,   8},
+    {"沙漠特种兵 (卡其长袖+沙色防弹衣)",     "Desert Special Ops",        kSetDesertSpecOps,   7},
+    {"都市反恐特种兵 (灰黑长袖+黑护甲)",     "Urban Grey Spec-Ops",       kSetUrbanSpecOps,    8},
+    {"暗夜幽灵特种兵 (黑奔尼帽+黑面罩全黑)", "Night Ops Ghost",           kSetNightGhost,      8},
+    {"重装林地特种兵 (军绿军帽+深橄榄护膝)", "Woodland Heavy Commando",   kSetWoodlandCommando,8},
+    {"美军常规陆军 (沙色美军夹克+数码迷彩)", "U.S. Army Infantry",        kSetUsArmyInfantry,  6},
+    {"丛林野战突击兵 (绿鸭迷彩夹克+奔尼帽)", "Jungle Field Assault",      kSetJungleAssault,   7},
+    {"海军陆战队 (军装衬衫+绿数码迷彩+军靴)","Marine Digital Camo",       kSetMarineDigital,   7},
     {"虎纹特种侦察兵 (虎纹头套+战术背带)",   "Tiger Camo Recon",          kSetTigerRecon,      7},
 };
 
