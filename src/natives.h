@@ -71,6 +71,7 @@ inline float   GET_ENTITY_SPEED(Entity e) { return core::invoke<float>(0x5ACC207
 inline Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity e, Vector3 offset) { return core::invoke<Vector3>(0x4F1ED7B7E7660CD7ull, e, offset); }
 inline BOOL    HAS_COLLISION_LOADED_AROUND_ENTITY(Entity e) { return core::invoke<BOOL>(0xAD4630A3414E9FF6ull, e); }
 inline BOOL    DOES_ENTITY_EXIST(Entity e) { return core::invoke<BOOL>(0xD1F0E9882BD42914ull, e); }
+inline BOOL    IS_ENTITY_A_PED(Entity e) { return core::invoke<BOOL>(0xD225B15A307E896Eull, e); }
 inline uint64_t GET_ENTITY_MODEL(Entity e) { return core::invoke<uint64_t>(0x6DEF2C9A2589560Cull, e); }
 inline void    SET_ENTITY_AS_MISSION_ENTITY(Entity e, BOOL p1, BOOL p2) { core::invoke<void>(0xF7D1A79123E63D77ull, e, p1, p2); }
 inline void    DELETE_ENTITY(Any entityPtr) { core::invoke<void>(0x42E65B68B32C7387ull, entityPtr); }
@@ -88,7 +89,9 @@ inline void  CLEAR_PED_TASKS_IMMEDIATELY(Entity p, BOOL p1, BOOL p2) { core::inv
 inline BOOL  IS_PED_SHOOTING(Entity p) { return core::invoke<BOOL>(0x32F80E5ECB9E97D7ull, p); }
 inline BOOL  IS_PED_JUMPING(Entity p) { return core::invoke<BOOL>(0xFF5F4068312543A6ull, p); }
 inline BOOL  IS_PED_MALE(Entity p) { return core::invoke<BOOL>(0x8B7745B99260A055ull, p); }
+inline BOOL  IS_PED_HUMAN(Entity p) { return core::invoke<BOOL>(0x566D8862467FF9E2ull, p); }
 inline BOOL  GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(int playerIdx, Any outEntityPtr) { return core::invoke<BOOL>(0xF47CF152597E83EEull, playerIdx, outEntityPtr); }
+inline BOOL  GET_PLAYER_TARGET_ENTITY(int playerIdx, Any outEntityPtr) { return core::invoke<BOOL>(0x6637598F5199C222ull, playerIdx, outEntityPtr); }
 
 // Wanted / Police
 inline void CLEAR_PLAYER_WANTED_LEVEL(Entity p) { core::invoke<void>(0x6D738559B1B46693ull, p); }
@@ -143,7 +146,10 @@ inline void   SET_VEHICLE_ENGINE_CAN_DEGRADE(Entity v, BOOL toggle) { core::invo
 inline void   SET_DISABLE_VEHICLE_ENGINE_FIRES(Entity v, BOOL toggle) { core::invoke<void>(0xD4F946A12EB911A0ull, v, toggle); }
 inline void   SET_PED_INTO_VEHICLE(Entity p, Entity v, int seat) { core::invoke<void>(0x61E3F9C208A4F29Dull, p, v, seat); }
 inline void   SET_VEHICLE_IS_STOLEN(Entity v, BOOL stolen) { core::invoke<void>(0x200DA36593CD037Eull, v, stolen); }
+inline void   SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(Entity v, BOOL owned) { core::invoke<void>(0x12C6863A44A5C057ull, v, owned); }
 inline void   SET_VEHICLE_INFLUENCES_WANTED_LEVEL(Entity v, BOOL toggle) { core::invoke<void>(0x02AFE25D3E7BD0BFull, v, toggle); }
+inline void   SET_VEHICLE_NEEDS_TO_BE_HOTWIRED(Entity v, BOOL toggle) { core::invoke<void>(0xEF7185CF3B34C7C6ull, v, toggle); }
+inline void   VI_SET_ENTITY_CAN_BE_STOLEN(Entity e, BOOL canBeStolen) { core::invoke<void>(0x61DEA2C9752A9062ull, e, canBeStolen); }
 inline void   SET_SIREN_WITH_NO_DRIVER(Entity v, BOOL toggle) { core::invoke<void>(0x4691430DE010F97Cull, v, toggle); }
 inline void   SET_VEHICLE_HAS_MUTED_SIRENS(Entity v, BOOL toggle) { core::invoke<void>(0xA8F21F3C1960BF50ull, v, toggle); }
 inline void   SET_VEHICLE_ACT_AS_IF_HAS_SIREN_ON(Entity v, BOOL toggle) { core::invoke<void>(0x313396396BBC68B5ull, v, toggle); }

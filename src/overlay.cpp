@@ -41,8 +41,7 @@ struct ToastItem {
     ULONGLONG    until;
 };
 
-constexpr ULONGLONG kToastDurationMs = 3600;
-constexpr ULONGLONG kToastFadeMs     = 350;
+constexpr ULONGLONG kToastDurationMs = 3200;
 constexpr wchar_t   kWndClass[]      = L"GTA6TrainerOverlayWnd";
 
 std::mutex           g_cmdMutex;
@@ -52,6 +51,7 @@ bool                 g_dirty = false;
 
 std::mutex             g_toastMutex;
 std::vector<ToastItem> g_toasts;
+uint64_t               g_toastSeq = 0;
 
 std::atomic<bool> g_running{false};
 HANDLE            g_thread = nullptr;
@@ -113,6 +113,77 @@ struct FormatKeyHash {
     }
 };
 
+struct LayeredSurface {
+    HWND    hwnd    = nullptr;
+    HDC     memDC   = nullptr;
+    HGDIOBJ origBmp = nullptr;
+    HBITMAP dib     = nullptr;
+    void*   pixels  = nullptr;
+    int     dibW    = 0;
+    int     dibH    = 0;
+    bool    shown   = false;
+
+    void create(HINSTANCE inst, const wchar_t* title) {
+        hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            kWndClass, title, WS_POPUP,
+            0, 0, 1, 1, nullptr, nullptr, inst, nullptr);
+        memDC = CreateCompatibleDC(nullptr);
+    }
+
+    void hide() {
+        if (shown && hwnd) {
+            ShowWindow(hwnd, SW_HIDE);
+            shown = false;
+        }
+    }
+
+    bool ensureDib(int w, int h) {
+        if (w <= 0 || h <= 0 || !memDC) return false;
+        if (dib && w <= dibW && h <= dibH) return true;
+        int allocW = std::max(w, (w + 63) & ~63);
+        int allocH = std::max(h, (h + 63) & ~63);
+        if (dib) {
+            if (origBmp) SelectObject(memDC, origBmp);
+            DeleteObject(dib);
+            dib = nullptr;
+            pixels = nullptr;
+        }
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth       = allocW;
+        bi.bmiHeader.biHeight      = -allocH;
+        bi.bmiHeader.biPlanes      = 1;
+        bi.bmiHeader.biBitCount    = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        dib = CreateDIBSection(memDC, &bi, DIB_RGB_COLORS, &pixels, nullptr, 0);
+        if (!dib) return false;
+        HGDIOBJ prev = SelectObject(memDC, dib);
+        if (!origBmp) origBmp = prev;
+        dibW = allocW;
+        dibH = allocH;
+        return true;
+    }
+
+    void destroy() {
+        if (dib) {
+            if (origBmp && memDC) SelectObject(memDC, origBmp);
+            DeleteObject(dib);
+            dib = nullptr;
+            pixels = nullptr;
+        }
+        if (memDC) {
+            DeleteDC(memDC);
+            memDC = nullptr;
+        }
+        if (hwnd) {
+            DestroyWindow(hwnd);
+            hwnd = nullptr;
+        }
+        shown = false;
+    }
+};
+
 DWORD WINAPI overlayThread(LPVOID) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
@@ -123,10 +194,12 @@ DWORD WINAPI overlayThread(LPVOID) {
     wc.lpszClassName = kWndClass;
     RegisterClassExW(&wc);
 
-    HWND hwnd = CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-        kWndClass, L"GTA6TrainerOverlay", WS_POPUP,
-        0, 0, 1, 1, nullptr, nullptr, wc.hInstance, nullptr);
+    // Keep menu and toasts in separate small layered windows so a toast in the
+    // top-right never expands the menu surface across a 4K display and stalls DWM/FSR FG.
+    LayeredSurface menuSurf;
+    LayeredSurface toastSurf;
+    menuSurf.create(wc.hInstance, L"GTA6TrainerMenu");
+    toastSurf.create(wc.hInstance, L"GTA6TrainerToast");
 
     ID2D1Factory*         d2dFactory = nullptr;
     ID2D1DCRenderTarget*  rt         = nullptr;
@@ -174,108 +247,13 @@ DWORD WINAPI overlayThread(LPVOID) {
         return fmt;
     };
 
-    HDC     memDC   = CreateCompatibleDC(nullptr);
-    HGDIOBJ origBmp = nullptr;
-    HBITMAP dib     = nullptr;
-    void*   pixels  = nullptr;
-    int     dibW    = 0;
-    int     dibH    = 0;
-    bool    shown   = false;
-
-    auto ensureDib = [&](int w, int h) -> bool {
-        if (w <= 0 || h <= 0) return false;
-        if (dib && dibW == w && dibH == h) return true;
-        if (dib) {
-            if (origBmp) SelectObject(memDC, origBmp);
-            DeleteObject(dib);
-            dib = nullptr;
-        }
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth       = w;
-        bi.bmiHeader.biHeight      = -h;
-        bi.bmiHeader.biPlanes      = 1;
-        bi.bmiHeader.biBitCount    = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        dib = CreateDIBSection(memDC, &bi, DIB_RGB_COLORS, &pixels, nullptr, 0);
-        if (!dib) return false;
-        HGDIOBJ prev = SelectObject(memDC, dib);
-        if (!origBmp) origBmp = prev;
-        dibW = w;
-        dibH = h;
-        return true;
-    };
-
-    core::log("Overlay thread started (D2D=%s)", rt ? "yes" : "no");
-
-    while (g_running.load()) {
-        WaitForSingleObject(g_wake, 33);
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-        if (!g_running.load()) break;
-
-        std::vector<DrawCmd> cmds;
-        bool needDraw = false;
-        {
-            std::lock_guard<std::mutex> lock(g_cmdMutex);
-            cmds = g_published;
-            needDraw = g_dirty;
-            g_dirty = false;
+    auto renderSurface = [&](LayeredSurface& surf, const std::vector<DrawCmd>& cmds,
+                             POINT origin, int gw, int gh) {
+        if (cmds.empty() || !surf.hwnd) {
+            surf.hide();
+            return;
         }
 
-        // Gather active toasts
-        ULONGLONG now = GetTickCount64();
-        std::vector<ToastItem> activeToasts;
-        {
-            std::lock_guard<std::mutex> lock(g_toastMutex);
-            g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(),
-                                          [now](const ToastItem& t) { return now >= t.until; }),
-                           g_toasts.end());
-            activeToasts = g_toasts;
-        }
-        if (!activeToasts.empty()) needDraw = true;
-
-        HWND gameHwnd = findGameWindow();
-        if (!gameHwnd || (cmds.empty() && activeToasts.empty())) {
-            if (shown) {
-                ShowWindow(hwnd, SW_HIDE);
-                shown = false;
-            }
-            continue;
-        }
-
-        RECT rc{};
-        if (!GetClientRect(gameHwnd, &rc) || rc.right <= 0 || rc.bottom <= 0) continue;
-        POINT origin{0, 0};
-        ClientToScreen(gameHwnd, &origin);
-        int gw = rc.right - rc.left;
-        int gh = rc.bottom - rc.top;
-
-        // Append toast draw commands in top-right corner
-        if (!activeToasts.empty()) {
-            float ty = 24.0f;
-            float tw = 340.0f;
-            float th = 34.0f;
-            float tx = static_cast<float>(gw) - tw - 24.0f;
-            for (const auto& t : activeToasts) {
-                ULONGLONG rem = (t.until > now) ? (t.until - now) : 0;
-                float alpha = (rem < kToastFadeMs) ? (static_cast<float>(rem) / kToastFadeMs) : 1.0f;
-                uint32_t aBg  = static_cast<uint32_t>(alpha * 225.0f) & 0xFF;
-                uint32_t aAcc = static_cast<uint32_t>(alpha * 255.0f) & 0xFF;
-                uint32_t aTxt = static_cast<uint32_t>(alpha * 255.0f) & 0xFF;
-                cmds.push_back({Kind::FillRect, tx, ty, tw, th, 6.0f, 0.0f, (0x121420u << 8) | aBg, 0, false, L""});
-                cmds.push_back({Kind::FillRect, tx, ty + 4.0f, 4.0f, th - 8.0f, 2.0f, 0.0f, (0x00E5FFu << 8) | aAcc, 0, false, L""});
-                cmds.push_back({Kind::Text, tx + 14.0f, ty, tw - 24.0f, th, 14.0f, 0.0f, (0xF0F4FFu << 8) | aTxt, ALIGN_LEFT, false, t.text});
-                ty += th + 8.0f;
-            }
-        }
-
-        if (!needDraw && shown) continue;
-
-        // Compute tight bounding box around all draw commands
         float minX = static_cast<float>(gw), minY = static_cast<float>(gh);
         float maxX = 0.0f, maxY = 0.0f;
         for (const auto& c : cmds) {
@@ -288,14 +266,17 @@ DWORD WINAPI overlayThread(LPVOID) {
         int by = std::max(0, static_cast<int>(std::floor(minY)));
         int bw = std::min(gw - bx, static_cast<int>(std::ceil(maxX)) - bx);
         int bh = std::min(gh - by, static_cast<int>(std::ceil(maxY)) - by);
-        if (bw <= 0 || bh <= 0) continue;
+        if (bw <= 0 || bh <= 0) {
+            surf.hide();
+            return;
+        }
 
-        if (!ensureDib(bw, bh)) continue;
-        memset(pixels, 0, static_cast<size_t>(bw) * static_cast<size_t>(bh) * 4);
+        if (!surf.ensureDib(bw, bh)) return;
+        memset(surf.pixels, 0, static_cast<size_t>(surf.dibW) * static_cast<size_t>(bh) * 4);
 
         if (rt && brush) {
             RECT bindRc{0, 0, bw, bh};
-            if (SUCCEEDED(rt->BindDC(memDC, &bindRc))) {
+            if (SUCCEEDED(rt->BindDC(surf.memDC, &bindRc))) {
                 rt->BeginDraw();
                 rt->SetTransform(D2D1::Matrix3x2F::Translation(-static_cast<float>(bx), -static_cast<float>(by)));
                 for (const auto& c : cmds) {
@@ -332,12 +313,129 @@ DWORD WINAPI overlayThread(LPVOID) {
         bf.BlendOp             = AC_SRC_OVER;
         bf.SourceConstantAlpha = 255;
         bf.AlphaFormat         = AC_SRC_ALPHA;
-        UpdateLayeredWindow(hwnd, nullptr, &ptDst, &szWnd, memDC, &ptSrc, 0, &bf, ULW_ALPHA);
+        UpdateLayeredWindow(surf.hwnd, nullptr, &ptDst, &szWnd, surf.memDC, &ptSrc, 0, &bf, ULW_ALPHA);
 
-        if (!shown) {
-            SetWindowPos(hwnd, HWND_TOPMOST, ptDst.x, ptDst.y, bw, bh,
+        if (!surf.shown) {
+            SetWindowPos(surf.hwnd, HWND_TOPMOST, ptDst.x, ptDst.y, bw, bh,
                          SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE);
-            shown = true;
+            surf.shown = true;
+        }
+    };
+
+    core::log("Overlay thread started (D2D=%s, split-surface)", rt ? "yes" : "no");
+
+    HWND      cachedGameHwnd = nullptr;
+    POINT     lastOrigin{-1, -1};
+    int       lastGw = 0, lastGh = 0;
+    uint64_t  renderedToastSeq = 0;
+    size_t    renderedToastCount = 0;
+    DWORD     nextWaitMs = INFINITE;
+
+    while (g_running.load()) {
+        MsgWaitForMultipleObjects(1, &g_wake, FALSE, nextWaitMs, QS_ALLINPUT);
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (!g_running.load()) break;
+
+        std::vector<DrawCmd> menuCmds;
+        bool menuDirty = false;
+        {
+            std::lock_guard<std::mutex> lock(g_cmdMutex);
+            menuCmds  = g_published;
+            menuDirty = g_dirty;
+            g_dirty   = false;
+        }
+
+        ULONGLONG now = GetTickCount64();
+        std::vector<ToastItem> activeToasts;
+        uint64_t curToastSeq = 0;
+        ULONGLONG nextExpiry = 0;
+        {
+            std::lock_guard<std::mutex> lock(g_toastMutex);
+            size_t before = g_toasts.size();
+            g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(),
+                                          [now](const ToastItem& t) { return now >= t.until; }),
+                           g_toasts.end());
+            if (g_toasts.size() != before) ++g_toastSeq;
+            activeToasts = g_toasts;
+            curToastSeq  = g_toastSeq;
+            for (const auto& t : activeToasts) {
+                if (t.until > now && (nextExpiry == 0 || t.until < nextExpiry)) {
+                    nextExpiry = t.until;
+                }
+            }
+        }
+
+        if (nextExpiry > now) {
+            ULONGLONG diff = (nextExpiry - now) + 15;
+            nextWaitMs = static_cast<DWORD>(std::min<ULONGLONG>(diff, 5000));
+        } else {
+            // Sleep completely until menu/toast state changes (zero idle polling)
+            nextWaitMs = INFINITE;
+        }
+
+        if (menuCmds.empty() && activeToasts.empty()) {
+            menuSurf.hide();
+            toastSurf.hide();
+            renderedToastSeq   = curToastSeq;
+            renderedToastCount = 0;
+            continue;
+        }
+
+        if (!cachedGameHwnd || !IsWindow(cachedGameHwnd) || !IsWindowVisible(cachedGameHwnd)) {
+            cachedGameHwnd = findGameWindow();
+        }
+        if (!cachedGameHwnd) {
+            menuSurf.hide();
+            toastSurf.hide();
+            nextWaitMs = 500;
+            continue;
+        }
+
+        RECT rc{};
+        if (!GetClientRect(cachedGameHwnd, &rc) || rc.right <= 0 || rc.bottom <= 0) {
+            nextWaitMs = 500;
+            continue;
+        }
+        POINT origin{0, 0};
+        ClientToScreen(cachedGameHwnd, &origin);
+        int gw = rc.right - rc.left;
+        int gh = rc.bottom - rc.top;
+        bool geomChanged = (origin.x != lastOrigin.x || origin.y != lastOrigin.y || gw != lastGw || gh != lastGh);
+        lastOrigin = origin;
+        lastGw = gw;
+        lastGh = gh;
+
+        if (menuCmds.empty()) {
+            menuSurf.hide();
+        } else if (menuDirty || geomChanged || !menuSurf.shown) {
+            renderSurface(menuSurf, menuCmds, origin, gw, gh);
+        }
+
+        bool toastDirty = (curToastSeq != renderedToastSeq || activeToasts.size() != renderedToastCount);
+        if (activeToasts.empty()) {
+            toastSurf.hide();
+            renderedToastSeq   = curToastSeq;
+            renderedToastCount = 0;
+        } else if (toastDirty || geomChanged || !toastSurf.shown) {
+            std::vector<DrawCmd> toastCmds;
+            toastCmds.reserve(activeToasts.size() * 3);
+            float ty = 24.0f;
+            float tw = 340.0f;
+            float th = 34.0f;
+            float tx = static_cast<float>(gw) - tw - 24.0f;
+            for (const auto& t : activeToasts) {
+                toastCmds.push_back({Kind::FillRect, tx, ty, tw, th, 6.0f, 0.0f, 0x121420E1u, 0, false, L""});
+                toastCmds.push_back({Kind::FillRect, tx, ty + 4.0f, 4.0f, th - 8.0f, 2.0f, 0.0f, 0x00E5FFFFu, 0, false, L""});
+                toastCmds.push_back({Kind::Text, tx + 14.0f, ty, tw - 24.0f, th, 14.0f, 0.0f, 0xF0F4FFFFu, ALIGN_LEFT, false, t.text});
+                ty += th + 8.0f;
+            }
+            renderSurface(toastSurf, toastCmds, origin, gw, gh);
+            renderedToastSeq   = curToastSeq;
+            renderedToastCount = activeToasts.size();
         }
     }
 
@@ -348,12 +446,8 @@ DWORD WINAPI overlayThread(LPVOID) {
     if (rt) rt->Release();
     if (dwFactory) dwFactory->Release();
     if (d2dFactory) d2dFactory->Release();
-    if (dib) {
-        if (origBmp && memDC) SelectObject(memDC, origBmp);
-        DeleteObject(dib);
-    }
-    if (memDC) DeleteDC(memDC);
-    if (hwnd) DestroyWindow(hwnd);
+    menuSurf.destroy();
+    toastSurf.destroy();
     UnregisterClassW(kWndClass, wc.hInstance);
     CoUninitialize();
     return 0;
@@ -416,6 +510,7 @@ void toast(const std::string& utf8) {
         std::lock_guard<std::mutex> lock(g_toastMutex);
         g_toasts.push_back({toWide(utf8), GetTickCount64() + kToastDurationMs});
         if (g_toasts.size() > 5) g_toasts.erase(g_toasts.begin());
+        ++g_toastSeq;
     }
     if (g_wake) SetEvent(g_wake);
 }

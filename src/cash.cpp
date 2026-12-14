@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <csetjmp>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -26,6 +27,81 @@ constexpr uint32_t kCtxTypes[2]  = {422u, 14017u};
 constexpr uint64_t kHeaderMask   = 0x00FFFFFFFFFFFFFFull;
 constexpr uint8_t  kThreadDone   = 2u;
 constexpr Hash     kCurrencyCash = 0x7C407083u;
+
+// Verified GTA VI 1.0.2.1 (build 1794606036) PedInventory transaction RVAs
+constexpr uintptr_t kRvaInvalidTx        = 0x0AB3CD80u;
+constexpr uintptr_t kRvaResolvePed       = 0x0526E340u;
+constexpr uintptr_t kRvaGetPedInvComp    = 0x050AB0D0u;
+constexpr uintptr_t kRvaInvAddItem       = 0x02ED1540u;
+constexpr uintptr_t kRvaInvAddItemDtor   = 0x02ED1FC0u;
+constexpr uintptr_t kRvaInvAddReqVtbl    = 0x0655D0F0u;
+constexpr uintptr_t kRvaInvAddSubVtbl    = 0x0671A208u;
+constexpr uintptr_t kRvaInvRemoveByHash  = 0x02EC18F0u;
+
+constexpr uint32_t kInvAddReason         = 0xB6C80AC1u;
+constexpr uint32_t kInvCtxReason         = 0x05A6C39Du;
+constexpr uint32_t kInvUnk1C             = 0xC96FEC6Bu;
+constexpr uint32_t kInvRemoveReason      = 0x644AFCBEu;
+constexpr uint32_t kInvDefaultSlot       = 0xA1212100u;
+
+constexpr uint64_t kCharModelLucia       = 0x6B13B6B43F959856ull;
+constexpr uint64_t kCharModelJason       = 0xFBF1DAE41545B75Dull;
+
+struct alignas(8) InvAddTarget {
+    uint64_t parentGuidLo{};
+    uint64_t parentGuidHi{};
+    uint32_t slotHash{};
+    uint32_t pad{};
+};
+static_assert(sizeof(InvAddTarget) == 0x18);
+
+struct alignas(8) InvAddSubEntry {
+    void*         vtable{};      // +0x00 (gameBase + 0x0671A208)
+    uint64_t      unk08{};       // +0x08
+    uint32_t      innerCap{1};   // +0x10
+    uint32_t      innerCount{1}; // +0x14
+    InvAddTarget* innerPtr{};    // +0x18 -> &target
+    InvAddTarget  target{};      // +0x20 (0x18 bytes)
+};
+static_assert(sizeof(InvAddSubEntry) == 0x38);
+
+struct alignas(16) InvAddItemRequest {
+    void*           vtable{};               // +0x00 (gameBase + 0x0655D0F0)
+    uint32_t        addReason{kInvAddReason}; // +0x08
+    uint32_t        containerHash{};        // +0x0C
+    uint32_t        contextReason{kInvCtxReason}; // +0x10
+    uint8_t         flag14{1};              // +0x14
+    uint8_t         pad15[3]{};             // +0x15
+    uint32_t        itemHash{};             // +0x18
+    uint32_t        unk1C{kInvUnk1C};       // +0x1C
+    int64_t         quantity{1};            // +0x20
+    uint32_t        unk28{};                // +0x28
+    uint32_t        unk2C{};                // +0x2C
+    uint32_t        subCap{4};              // +0x30
+    uint32_t        subCount{0};            // +0x34
+    InvAddSubEntry* subPtr{};               // +0x38 -> &subItems[0]
+    InvAddSubEntry  subItems[4]{};          // +0x40..0x11F
+    uint32_t        arr2Cap{4};             // +0x120
+    uint32_t        arr2Count{0};           // +0x124
+    void*           arr2Ptr{};              // +0x128 -> &arr2Buf[0]
+    uint8_t         arr2Buf[0x60]{};        // +0x130..0x18F
+    uint8_t         tail[0x40]{};           // +0x190..0x1CF (+0x1C8 = addReason copy)
+};
+static_assert(offsetof(InvAddItemRequest, itemHash) == 0x18);
+static_assert(offsetof(InvAddItemRequest, quantity) == 0x20);
+static_assert(offsetof(InvAddItemRequest, subCap)   == 0x30);
+static_assert(offsetof(InvAddItemRequest, arr2Cap)  == 0x120);
+static_assert(offsetof(InvAddItemRequest, tail)     == 0x190);
+static_assert(sizeof(InvAddItemRequest)             == 0x1D0);
+
+struct CashSlotCache {
+    bool     valid{};
+    uint64_t parentGuidLo{};
+    uint64_t parentGuidHi{};
+    uint32_t containerHash{};
+    uint32_t slotHash{};
+};
+CashSlotCache g_cashSlotCache[3]{};
 
 struct FnRef {
     uint32_t offset;
@@ -97,6 +173,176 @@ uint32_t q32(uint64_t addr) {
 
 bool inGame(uint64_t p) {
     return g_gameBase && p >= reinterpret_cast<uint64_t>(g_gameBase) && p < reinterpret_cast<uint64_t>(g_gameEnd);
+}
+
+bool isExecutableRva(uintptr_t rva) {
+    if (!g_gameBase || !rva) return false;
+    uint8_t* p = g_gameBase + rva;
+    if (p < g_gameBase || p >= g_gameEnd) return false;
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(p, &mbi, sizeof(mbi))) return false;
+    if (mbi.State != MEM_COMMIT) return false;
+    return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+
+__attribute__((noinline)) uintptr_t resolvePedInvSafe(Ped p) {
+    if (!g_gameBase || !isExecutableRva(kRvaResolvePed) || !isExecutableRva(kRvaGetPedInvComp)) return 0;
+    auto resolvePed = reinterpret_cast<void* (*)(const Ped*)>(g_gameBase + kRvaResolvePed);
+    auto getPedInv  = reinterpret_cast<void* (*)(uint32_t)>(g_gameBase + kRvaGetPedInvComp);
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafeOp = true;
+        uintptr_t ent = reinterpret_cast<uintptr_t>(resolvePed(&p));
+        uintptr_t inv = 0;
+        if (ent && isReadable(ent + 0x9C, sizeof(uint32_t))) {
+            uint32_t eid = 0;
+            memcpy(&eid, reinterpret_cast<const void*>(ent + 0x9C), sizeof(eid));
+            inv = reinterpret_cast<uintptr_t>(getPedInv(eid));
+        }
+        t_inSafeOp = false;
+        return inv;
+    }
+    return 0;
+}
+
+bool findCashParentInNode(uintptr_t node, int depth, CashSlotCache& out) {
+    if (!node || depth > 2) return false;
+    uint16_t childCnt = 0;
+    uintptr_t childArr = 0;
+    if (!safeRead(node + 0x10, &childCnt, sizeof(childCnt)) ||
+        !safeRead(node + 0x08, &childArr, sizeof(childArr)) ||
+        childCnt == 0 || childCnt > 2048 || !childArr) {
+        return false;
+    }
+
+    for (uint16_t i = 0; i < childCnt; ++i) {
+        uintptr_t ch = 0;
+        if (!safeRead(childArr + static_cast<uintptr_t>(i) * 8, &ch, sizeof(ch)) || !ch) continue;
+        uintptr_t meta = 0;
+        uint32_t h = 0;
+        if (safeRead(ch + 0x38, &meta, sizeof(meta)) && meta &&
+            safeRead(meta + 0x08, &h, sizeof(h)) && h == kCurrencyCash) {
+            uint64_t pLo = 0, pHi = 0;
+            uint32_t slot = 0;
+            uintptr_t pMeta = 0;
+            uint32_t pHash = 0;
+            if (safeRead(node + 0x20, &pLo, sizeof(pLo)) &&
+                safeRead(node + 0x28, &pHi, sizeof(pHi)) && (pLo || pHi)) {
+                safeRead(ch + 0x40, &slot, sizeof(slot));
+                if (safeRead(node + 0x38, &pMeta, sizeof(pMeta)) && pMeta) {
+                    safeRead(pMeta + 0x08, &pHash, sizeof(pHash));
+                }
+                out.valid         = true;
+                out.parentGuidLo  = pLo;
+                out.parentGuidHi  = pHi;
+                out.containerHash = pHash;
+                out.slotHash      = slot;
+                return true;
+            }
+        }
+    }
+
+    if (depth < 2) {
+        for (uint16_t i = 0; i < childCnt; ++i) {
+            uintptr_t ch = 0;
+            if (!safeRead(childArr + static_cast<uintptr_t>(i) * 8, &ch, sizeof(ch)) || !ch) continue;
+            if (findCashParentInNode(ch, depth + 1, out)) return true;
+        }
+    }
+    return false;
+}
+
+bool discoverCashSlot(uintptr_t invPtr, int charSlot, CashSlotCache& out) {
+    for (int cat = 0; cat <= 12; ++cat) {
+        uintptr_t root = 0;
+        if (!safeRead(invPtr + 0x70 + static_cast<uintptr_t>(cat) * 8, &root, sizeof(root)) || !root) continue;
+        if (findCashParentInNode(root, 0, out)) {
+            g_cashSlotCache[charSlot] = out;
+            return true;
+        }
+    }
+    if (g_cashSlotCache[charSlot].valid) {
+        out = g_cashSlotCache[charSlot];
+        return true;
+    }
+    return false;
+}
+
+__attribute__((noinline)) bool submitAddCashSafe(uintptr_t invPtr,
+                                                 int64_t amount,
+                                                 const CashSlotCache* target,
+                                                 uint32_t invalidTx,
+                                                 uint32_t& outTxId) {
+    outTxId = invalidTx;
+    if (!g_gameBase || !invPtr || amount <= 0) return false;
+    if (!isExecutableRva(kRvaInvAddItem) || !isExecutableRva(kRvaInvAddItemDtor)) return false;
+
+    InvAddItemRequest req{};
+    req.vtable        = g_gameBase + kRvaInvAddReqVtbl;
+    req.addReason     = kInvAddReason;
+    req.containerHash = target ? target->containerHash : 0u;
+    req.contextReason = kInvCtxReason;
+    req.flag14        = 1;
+    req.itemHash      = kCurrencyCash;
+    req.unk1C         = kInvUnk1C;
+    req.quantity      = amount;
+    req.subPtr        = &req.subItems[0];
+    req.arr2Ptr       = &req.arr2Buf[0];
+    memcpy(&req.tail[0x38], &req.addReason, sizeof(req.addReason));
+
+    if (target && target->valid && (target->parentGuidLo || target->parentGuidHi)) {
+        req.subCount                        = 1;
+        req.subItems[0].vtable              = g_gameBase + kRvaInvAddSubVtbl;
+        req.subItems[0].innerCap            = 1;
+        req.subItems[0].innerCount          = 1;
+        req.subItems[0].innerPtr            = &req.subItems[0].target;
+        req.subItems[0].target.parentGuidLo = target->parentGuidLo;
+        req.subItems[0].target.parentGuidHi = target->parentGuidHi;
+        req.subItems[0].target.slotHash     = target->slotHash;
+    } else {
+        req.subCount = 0;
+    }
+
+    auto addItemFn = reinterpret_cast<void (*)(void*, uint32_t*, InvAddItemRequest*, uint8_t)>(
+        g_gameBase + kRvaInvAddItem);
+    auto dtorFn = reinterpret_cast<void (*)(InvAddItemRequest*)>(
+        g_gameBase + kRvaInvAddItemDtor);
+
+    uint32_t tx = invalidTx;
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafeOp = true;
+        addItemFn(reinterpret_cast<void*>(invPtr), &tx, &req, 0);
+        dtorFn(&req);
+        t_inSafeOp = false;
+        outTxId = tx;
+        return tx != invalidTx;
+    }
+    core::log("cash: InvAddItem faulted (0x%08lX) amount=%lld", t_safeFault, static_cast<long long>(amount));
+    return false;
+}
+
+__attribute__((noinline)) bool submitRemoveCashSafe(uintptr_t invPtr,
+                                                    int64_t amount,
+                                                    uint32_t invalidTx,
+                                                    uint32_t& outTxId) {
+    outTxId = invalidTx;
+    if (!g_gameBase || !invPtr || amount <= 0) return false;
+    if (!isExecutableRva(kRvaInvRemoveByHash)) return false;
+
+    using RemoveByHashFn = void (*)(void*, uint32_t*, uint32_t, int64_t, uint32_t, uint32_t, const uint8_t*, uint32_t);
+    auto removeFn = reinterpret_cast<RemoveByHashFn>(g_gameBase + kRvaInvRemoveByHash);
+
+    uint32_t tx = invalidTx;
+    uint8_t flags = 0;
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafeOp = true;
+        removeFn(reinterpret_cast<void*>(invPtr), &tx, kCurrencyCash, amount,
+                 kInvDefaultSlot, kInvRemoveReason, &flags, 0u);
+        t_inSafeOp = false;
+        outTxId = tx;
+        return tx != invalidTx;
+    }
+    core::log("cash: RemoveItemByHash faulted (0x%08lX) amount=%lld", t_safeFault, static_cast<long long>(amount));
+    return false;
 }
 
 std::vector<uint8_t*> findPattern(uint8_t* base, const char* sig) {
@@ -300,6 +546,16 @@ bool isAvailable() {
     return core::gameBuild() == kKnownBuild && g_scriptCall && g_youngSpace && g_oldSpace && !g_vmSuspect;
 }
 
+bool isDirectAvailable() {
+    return core::gameBuild() == kKnownBuild &&
+           g_gameBase != nullptr &&
+           isExecutableRva(kRvaResolvePed) &&
+           isExecutableRva(kRvaGetPedInvComp) &&
+           isExecutableRva(kRvaInvAddItem) &&
+           isExecutableRva(kRvaInvAddItemDtor) &&
+           isExecutableRva(kRvaInvRemoveByHash);
+}
+
 int64_t getCash() {
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return -1;
@@ -359,6 +615,81 @@ std::string addStoryCash() {
         core::log("cash: script_call faulted (0x%08lX)", t_safeFault);
         return "Script VM call faulted";
     }
+}
+
+std::string addCash(int64_t amount) {
+    if (amount <= 0) return "Invalid amount";
+    if (!isDirectAvailable()) return "Direct cash inventory unavailable on this build";
+
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return "Player ped not ready";
+
+    uintptr_t invPtr = resolvePedInvSafe(p);
+    if (!invPtr) return "Ped inventory not ready";
+
+    uint32_t invalidTx = 0;
+    if (!safeRead(reinterpret_cast<uintptr_t>(g_gameBase) + kRvaInvalidTx, &invalidTx, sizeof(invalidTx))) {
+        return "Failed reading invalid tx sentinel";
+    }
+
+    uint64_t model = N::GET_ENTITY_MODEL(p);
+    int charSlot = (model == kCharModelLucia) ? 0 : ((model == kCharModelJason) ? 1 : 2);
+
+    CashSlotCache slot{};
+    bool hasSlot = discoverCashSlot(invPtr, charSlot, slot);
+
+    uint32_t txId = invalidTx;
+    bool ok = false;
+    if (hasSlot) {
+        ok = submitAddCashSafe(invPtr, amount, &slot, invalidTx, txId);
+    }
+    if (!ok) {
+        ok = submitAddCashSafe(invPtr, amount, nullptr, invalidTx, txId);
+    }
+    if (!ok) {
+        core::log("cash: addCash(%lld) rejected (hasSlot=%d container=0x%08X slot=0x%08X)",
+                  static_cast<long long>(amount), hasSlot ? 1 : 0, slot.containerHash, slot.slotHash);
+        return "Inventory add transaction rejected";
+    }
+
+    core::log("cash: addCash(%lld) queued -> tx=0x%08X (container=0x%08X slot=0x%08X)",
+              static_cast<long long>(amount), txId, slot.containerHash, slot.slotHash);
+    return "";
+}
+
+std::string removeCash(int64_t amount) {
+    if (amount <= 0) return "Invalid amount";
+    if (!isDirectAvailable()) return "Direct cash inventory unavailable on this build";
+
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return "Player ped not ready";
+
+    int64_t cur = getCash();
+    if (cur == 0) return "";
+    if (cur > 0 && amount > cur) amount = cur;
+
+    uintptr_t invPtr = resolvePedInvSafe(p);
+    if (!invPtr) return "Ped inventory not ready";
+
+    uint32_t invalidTx = 0;
+    if (!safeRead(reinterpret_cast<uintptr_t>(g_gameBase) + kRvaInvalidTx, &invalidTx, sizeof(invalidTx))) {
+        return "Failed reading invalid tx sentinel";
+    }
+
+    // Cache the cash container/slot before removing so re-adding from $0 knows the exact slot.
+    uint64_t model = N::GET_ENTITY_MODEL(p);
+    int charSlot = (model == kCharModelLucia) ? 0 : ((model == kCharModelJason) ? 1 : 2);
+    CashSlotCache slot{};
+    discoverCashSlot(invPtr, charSlot, slot);
+
+    uint32_t txId = invalidTx;
+    if (!submitRemoveCashSafe(invPtr, amount, invalidTx, txId)) {
+        core::log("cash: removeCash(%lld) rejected", static_cast<long long>(amount));
+        return "Inventory remove transaction rejected";
+    }
+
+    core::log("cash: removeCash(%lld) queued -> tx=0x%08X", static_cast<long long>(amount), txId);
+    return "";
 }
 
 }  // namespace cash

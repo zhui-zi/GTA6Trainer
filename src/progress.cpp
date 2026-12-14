@@ -22,18 +22,26 @@ namespace {
 constexpr uint32_t kKnownBuild = 1794606036u;
 
 // Protagonist keys & stat scopes (0 = Lucia, 1 = Jason)
-constexpr uint32_t kCharKeys[2]         = {0x2FE5AF54u, 0x257E5BACu};
-constexpr uint32_t kCharScopes[2]       = {0xB3634B85u, 0x25350E5Cu};
-constexpr uint64_t kCharModels[2]       = {0x6B13B6B43F959856ull, 0xFBF1DAE41545B75Dull};  // Lucia, Jason
-constexpr uint32_t kAttrItems[4]        = {0x9DCAFF51u, 0xBCE54899u, 0x5370CE85u, 0x3FCF821Au};
-constexpr uint32_t kGymItems[4]         = {0u, 0x151FA137u, 0xBA36579Au, 0xE391E9E5u};  // none, cardio, muscle, focus
-constexpr uint32_t kStatKinds[2]        = {0xE118B47Eu, 0x87F41B44u};  // rank, points
-constexpr uint32_t kStatKindCurrentLvl  = 0x29BF0DEEu;                 // currentlevel
+constexpr uint32_t kCharKeys[2]            = {0x2FE5AF54u, 0x257E5BACu};
+constexpr uint32_t kCharScopes[2]          = {0xB3634B85u, 0x25350E5Cu};
+constexpr uint64_t kCharModels[2]          = {0x6B13B6B43F959856ull, 0xFBF1DAE41545B75Dull};  // Lucia, Jason
+// Verified GTA VI 1.0.2.1 ped attribute indices:
+//   29 (0x1D) = Muscle (triggers OnMuscleAttrChanged -> 'muscle' 0xBA36579A)
+//   30 (0x1E) = Health  (0x9DCAFF51)
+//   31 (0x1F) = Stamina (0xBCE54899)
+//   32 (0x20) = Melee   (0x5370CE85)
+//   33 (0x21) = Focus   (0x3FCF821A)
+constexpr int      kPedAttrIdx[kAttrCount] = {29, 30, 31, 32, 33};
+constexpr uint32_t kAttrItems[kAttrCount]  = {0u, 0x9DCAFF51u, 0xBCE54899u, 0x5370CE85u, 0x3FCF821Au};
+constexpr uint32_t kGymItems[kAttrCount]   = {0xBA36579Au, 0u, 0x151FA137u, 0u, 0xE391E9E5u};  // muscle, none, cardio, none, focus
+constexpr uint32_t kStatKinds[2]           = {0xE118B47Eu, 0x87F41B44u};  // rank, points
+constexpr uint32_t kStatKindCurrentLvl     = 0x29BF0DEEu;                 // currentlevel
 
 // Scarlett 1.0.2.1 verified RVAs
 constexpr uintptr_t kRvaRelationshipObj = 0x0A94B7A8u;
 constexpr uintptr_t kRvaInvalidTx       = 0x0AB3CD80u;
 constexpr uintptr_t kRvaResolvePed      = 0x0526E340u;
+constexpr uintptr_t kRvaGetAttrStruct   = 0x0070BB10u;
 constexpr uintptr_t kRvaGetInventory    = 0x004DD470u;
 constexpr uintptr_t kRvaSubmitWeaponReq = 0x02EE4C60u;
 constexpr uintptr_t kRvaGetPedInvComp   = 0x050AB0D0u;
@@ -352,58 +360,183 @@ void init(uint8_t* gameBase) {
               isWeaponSpawnerAvailable() ? 1 : 0);
 }
 
+struct PedAttrState {
+    bool    valid      = false;
+    int32_t baseRank   = 0;
+    int32_t bonusRank  = 0;
+    int32_t maxRank    = 0;
+    int32_t tableMax   = 0;
+    int32_t points     = 0;
+    bool    uncapped   = false;
+};
+
+int g_knownMaxRank[kAttrCount] = {-1, -1, -1, -1, -1};
+
+__attribute__((noinline)) PedAttrState inspectPedAttrSafe(Ped p, int pedAttrIdx, bool uncapMaxRank) {
+    PedAttrState st{};
+    if (!g_gameBase || core::gameBuild() != kKnownBuild || !p.valid() || pedAttrIdx < 0 || pedAttrIdx >= 37) {
+        return st;
+    }
+    if (!isExecutableRva(kRvaResolvePed) || !isExecutableRva(kRvaGetAttrStruct)) return st;
+
+    auto resolvePed    = reinterpret_cast<void* (*)(const Ped*)>(g_gameBase + kRvaResolvePed);
+    auto getAttrStruct = reinterpret_cast<void* (*)(void*, int)>(g_gameBase + kRvaGetAttrStruct);
+
+    if (setjmp(t_safeJmp) == 0) {
+        t_inSafe = true;
+        void* ent  = resolvePed(&p);
+        uintptr_t attr = ent ? reinterpret_cast<uintptr_t>(getAttrStruct(ent, pedAttrIdx)) : 0;
+        if (attr && isReadable(attr, 0x30)) {
+            int32_t baseR = 0, bonusR = 0, maxR = 0, pts = 0;
+            memcpy(&baseR,  reinterpret_cast<const void*>(attr + 0x18), 4);
+            memcpy(&bonusR, reinterpret_cast<const void*>(attr + 0x1C), 4);
+            memcpy(&maxR,   reinterpret_cast<const void*>(attr + 0x28), 4);
+            memcpy(&pts,    reinterpret_cast<const void*>(attr + 0x2C), 4);
+
+            int32_t tblMax = maxR;
+            uintptr_t meta = 0;
+            memcpy(&meta, reinterpret_cast<const void*>(attr + 0x10), 8);
+            if (meta && isReadable(meta + 0x10, 8)) {
+                uintptr_t rankTbl = 0;
+                memcpy(&rankTbl, reinterpret_cast<const void*>(meta + 0x10), 8);
+                if (rankTbl && isReadable(rankTbl + 0x10, 2)) {
+                    uint16_t cnt = 0;
+                    memcpy(&cnt, reinterpret_cast<const void*>(rankTbl + 0x10), 2);
+                    if (cnt > 1 && cnt <= 1024) {
+                        tblMax = static_cast<int32_t>(cnt - 1);
+                    }
+                }
+            }
+
+            if (uncapMaxRank && tblMax > maxR && isWritable(attr + 0x28, 4)) {
+                memcpy(reinterpret_cast<void*>(attr + 0x28), &tblMax, 4);
+                st.uncapped = true;
+            }
+
+            st.valid     = true;
+            st.baseRank  = baseR;
+            st.bonusRank = bonusR;
+            st.maxRank   = maxR;
+            st.tableMax  = std::max(tblMax, maxR);
+            st.points    = pts;
+        }
+        t_inSafe = false;
+    } else {
+        core::log("progress: inspectPedAttrSafe faulted (0x%08lX) attr=%d", t_fault, pedAttrIdx);
+        st.valid = false;
+    }
+    return st;
+}
+
 bool isFitnessAvailable() {
     return core::nativeExists(kNatAttrRankSet) && core::nativeExists(kNatStatIdSetInt);
 }
 
-int getFitnessRank(int character, int attrIdx) {
-    if (character < 0 || character > 1 || attrIdx < 0 || attrIdx > 3) return -1;
-    if (core::nativeExists(kNatAttrRankGet)) {
-        Ped p = N::PLAYER_PED_ID();
-        if (p.valid() && N::GET_ENTITY_MODEL(p) == kCharModels[character]) {
-            int live = N::GET_ATTRIBUTE_RANK(p, attrIdx);
-            if (live >= 0) return live;
-        }
-    }
-    if (core::nativeExists(kNatStatIdGetInt)) {
-        StatId id{kStatKinds[0], kAttrItems[attrIdx], kCharScopes[character], -1};
-        int val = -1;
-        if (N::VI_STAT_ID_GET_INT(reinterpret_cast<Any>(&id), reinterpret_cast<Any>(&val)) && val >= 0) {
-            return val;
-        }
-    }
-    return -1;
-}
+FitnessInfo getFitnessInfo(int character, int attrSlot) {
+    FitnessInfo info{};
+    if (character < 0 || character > 1 || attrSlot < 0 || attrSlot >= kAttrCount) return info;
 
-std::string setFitnessRank(int character, int attrIdx, int rank, bool zh) {
-    if (!isFitnessAvailable()) return zh ? "健身/属性原生接口未就绪" : "Fitness natives unavailable";
-    if (character < 0 || character > 1 || attrIdx < 0 || attrIdx > 3) {
-        return zh ? "参数无效" : "Invalid argument";
-    }
-    rank = std::clamp(rank, 0, 100);
-
-    N::VI_SET_CHAR_ATTRIBUTE_RANK(kCharKeys[character], attrIdx, rank);
-    N::VI_SET_CHAR_ATTRIBUTE_RANK(kCharKeys[character], attrIdx + 30, rank);
-
+    int pedAttr = kPedAttrIdx[attrSlot];
     Ped p = N::PLAYER_PED_ID();
     bool isActiveChar = p.valid() && (N::GET_ENTITY_MODEL(p) == kCharModels[character]);
-    if (isActiveChar && core::nativeExists(kNatAttrBaseRankSet)) {
-        N::SET_ATTRIBUTE_BASE_RANK(p, attrIdx, rank);
-        N::SET_ATTRIBUTE_BASE_RANK(p, attrIdx + 30, rank);
+
+    if (isActiveChar) {
+        PedAttrState st = inspectPedAttrSafe(p, pedAttr, false);
+        if (st.valid && st.tableMax > 0) {
+            g_knownMaxRank[attrSlot] = st.tableMax;
+            info.rank    = std::max(0, st.baseRank + st.bonusRank);
+            info.maxRank = st.tableMax;
+            info.pct     = std::clamp(static_cast<int>(std::lround((info.rank * 100.0) / st.tableMax)), 0, 100);
+            return info;
+        }
+        if (core::nativeExists(kNatAttrRankGet)) {
+            int live = N::GET_ATTRIBUTE_RANK(p, pedAttr);
+            if (live >= 0) {
+                int maxR = (g_knownMaxRank[attrSlot] > 0) ? g_knownMaxRank[attrSlot] : 10;
+                info.rank    = live;
+                info.maxRank = maxR;
+                info.pct     = std::clamp(static_cast<int>(std::lround((live * 100.0) / maxR)), 0, 100);
+                return info;
+            }
+        }
     }
 
-    bool ok = true;
-    for (uint32_t kind : kStatKinds) {
-        StatId id{kind, kAttrItems[attrIdx], kCharScopes[character], -1};
-        if (!N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&id), rank)) {
-            ok = false;
+    if (core::nativeExists(kNatStatIdGetInt)) {
+        int val = -1;
+        bool got = false;
+        if (kAttrItems[attrSlot] != 0) {
+            StatId id{kStatKinds[0], kAttrItems[attrSlot], kCharScopes[character], -1};
+            got = (N::VI_STAT_ID_GET_INT(reinterpret_cast<Any>(&id), reinterpret_cast<Any>(&val)) != 0 && val >= 0);
+        } else if (kGymItems[attrSlot] != 0) {
+            StatId id{kStatKindCurrentLvl, kGymItems[attrSlot], kCharScopes[character], -1};
+            got = (N::VI_STAT_ID_GET_INT(reinterpret_cast<Any>(&id), reinterpret_cast<Any>(&val)) != 0 && val >= 0);
         }
+        if (got) {
+            int maxR = (g_knownMaxRank[attrSlot] > 0) ? g_knownMaxRank[attrSlot] : 10;
+            info.rank    = val;
+            info.maxRank = maxR;
+            info.pct     = std::clamp(static_cast<int>(std::lround((val * 100.0) / maxR)), 0, 100);
+        }
+    }
+    return info;
+}
+
+int getFitnessRank(int character, int attrSlot) {
+    return getFitnessInfo(character, attrSlot).pct;
+}
+
+std::string setFitnessRank(int character, int attrSlot, int pct, bool zh) {
+    if (!isFitnessAvailable()) return zh ? "健身/属性原生接口未就绪" : "Fitness natives unavailable";
+    if (character < 0 || character > 1 || attrSlot < 0 || attrSlot >= kAttrCount) {
+        return zh ? "参数无效" : "Invalid argument";
+    }
+    pct = std::clamp(pct, 0, 100);
+
+    int pedAttr = kPedAttrIdx[attrSlot];
+    Ped p = N::PLAYER_PED_ID();
+    bool isActiveChar = p.valid() && (N::GET_ENTITY_MODEL(p) == kCharModels[character]);
+
+    PedAttrState before{};
+    if (isActiveChar) {
+        before = inspectPedAttrSafe(p, pedAttr, true);
+        if (before.valid && before.tableMax > 0) {
+            g_knownMaxRank[attrSlot] = before.tableMax;
+        }
+    }
+
+    int effectiveMax = (before.valid && before.tableMax > 0)
+                           ? before.tableMax
+                           : (g_knownMaxRank[attrSlot] > 0 ? g_knownMaxRank[attrSlot] : 100);
+    int targetRank = static_cast<int>(std::lround((pct / 100.0) * effectiveMax));
+
+    // Update character attribute manager (persists across switches & notifies active ped)
+    N::VI_SET_CHAR_ATTRIBUTE_RANK(kCharKeys[character], pedAttr, targetRank);
+
+    // Directly update live ped base rank (uncapped above if story/gym cap was lower than rank table)
+    if (isActiveChar && core::nativeExists(kNatAttrBaseRankSet)) {
+        N::SET_ATTRIBUTE_BASE_RANK(p, pedAttr, targetRank);
+    }
+
+    PedAttrState after{};
+    if (isActiveChar) {
+        after = inspectPedAttrSafe(p, pedAttr, false);
+    }
+    int finalRank   = after.valid ? (after.baseRank + after.bonusRank) : targetRank;
+    int finalPoints = after.valid ? after.points : targetRank;
+
+    // Sync telemetry / pause-menu stat entries
+    bool statOk = true;
+    if (kAttrItems[attrSlot] != 0) {
+        StatId rankId{kStatKinds[0], kAttrItems[attrSlot], kCharScopes[character], -1};
+        StatId ptsId{kStatKinds[1], kAttrItems[attrSlot], kCharScopes[character], -1};
+        if (!N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&rankId), finalRank)) statOk = false;
+        if (!N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&ptsId), finalPoints)) statOk = false;
     }
 
     bool gymOk = true;
-    if (kGymItems[attrIdx] != 0) {
-        StatId gymId{kStatKindCurrentLvl, kGymItems[attrIdx], kCharScopes[character], -1};
-        gymOk = (N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&gymId), rank) != 0);
+    if (kGymItems[attrSlot] != 0) {
+        StatId gymId{kStatKindCurrentLvl, kGymItems[attrSlot], kCharScopes[character], -1};
+        gymOk = (N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&gymId), finalRank) != 0);
     }
 
     if (isActiveChar) {
@@ -415,18 +548,21 @@ std::string setFitnessRank(int character, int attrIdx, int rank, bool zh) {
         }
     }
 
-    int after = getFitnessRank(character, attrIdx);
-    core::log("progress: setFitnessRank char=%d attr=%d target=%d active=%d ok=%d gymOk=%d readback=%d",
-              character, attrIdx, rank, isActiveChar ? 1 : 0, ok ? 1 : 0, gymOk ? 1 : 0, after);
-    return ok ? "" : (zh ? "属性统计项写入未完全确认" : "Stat update unconfirmed");
+    core::log("progress: setFitnessRank char=%d slot=%d pedAttr=%d pct=%d target=%d active=%d "
+              "before=(%d+%d max=%d tbl=%d uncap=%d) after=(%d+%d pts=%d) statOk=%d gymOk=%d",
+              character, attrSlot, pedAttr, pct, targetRank, isActiveChar ? 1 : 0,
+              before.baseRank, before.bonusRank, before.maxRank, before.tableMax, before.uncapped ? 1 : 0,
+              after.baseRank, after.bonusRank, after.points,
+              statOk ? 1 : 0, gymOk ? 1 : 0);
+    return "";
 }
 
-std::string setAllFitnessRanks(int character, const int ranks[4], bool zh) {
+std::string setAllFitnessRanks(int character, const int pcts[kAttrCount], bool zh) {
     if (!isFitnessAvailable()) return zh ? "健身/属性原生接口未就绪" : "Fitness natives unavailable";
-    if (character < 0 || character > 1 || !ranks) return zh ? "参数无效" : "Invalid argument";
+    if (character < 0 || character > 1 || !pcts) return zh ? "参数无效" : "Invalid argument";
     std::string lastErr;
-    for (int i = 0; i < 4; ++i) {
-        std::string err = setFitnessRank(character, i, ranks[i], zh);
+    for (int i = 0; i < kAttrCount; ++i) {
+        std::string err = setFitnessRank(character, i, pcts[i], zh);
         if (!err.empty()) lastErr = err;
     }
     return lastErr;
@@ -865,10 +1001,17 @@ WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
         calibrateGarmentSlotLookup(calibItem, calibSlot);
     }
 
+    // Deduplicate across the session per protagonist so rapid outfit switches never
+    // spam duplicate InvAddItem transactions into the game's inventory queue.
+    static std::unordered_set<uint32_t> s_sessionGranted[3];
+    uint64_t model = N::GET_ENTITY_MODEL(p);
+    int charSlot = (model == kCharModels[0]) ? 0 : ((model == kCharModels[1]) ? 1 : 2);
+    auto& sessionOwned = s_sessionGranted[charSlot];
+
     for (int i = 0; i < count; ++i) {
         uint32_t item = items[i];
         if (!item) continue;
-        if (owned.count(item)) {
+        if (owned.count(item) || sessionOwned.count(item)) {
             res.alreadyOwned++;
             continue;
         }
@@ -882,6 +1025,7 @@ WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
         if (ok) {
             res.granted++;
             owned.insert(item);
+            sessionOwned.insert(item);
             core::log("wardrobe: granted item=0x%08X slot=0x%08X -> tx=0x%08X", item, slot, txId);
         } else {
             res.unsupported++;

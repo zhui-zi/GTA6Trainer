@@ -415,50 +415,53 @@ bool isElectedThread(int64_t frame, int64_t thread) {
 
 void tryHookSdl3(bool enableNow = true) {
     if (g_sdlHooked) return;
+    static ULONGLONG s_nextRetry = 0;
+    ULONGLONG now = GetTickCount64();
+    if (enableNow && now < s_nextRetry) return;
+    s_nextRetry = now + 2000;
+
     HMODULE sdl = GetModuleHandleW(L"SDL3.dll");
     if (!sdl) return;
 
-    bool any = false;
+    void* created[3] = {};
+    int count = 0;
+
     if (void* fn = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"))) {
         void* tramp = nullptr;
         if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlGetGamepadButton), &tramp) == MH_OK) {
             g_origSdlGetBtn = reinterpret_cast<SdlGetBtnFn>(tramp);
-            if (!enableNow || MH_EnableHook(fn) == MH_OK) {
-                any = true;
-                log("Hooked SDL3.dll!SDL_GetGamepadButton");
-            } else {
-                g_origSdlGetBtn = nullptr;
-                MH_RemoveHook(fn);
-            }
+            created[count++] = fn;
         }
     }
     if (void* fn = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetKeyboardState"))) {
         void* tramp = nullptr;
         if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlGetKeyboardState), &tramp) == MH_OK) {
             g_origSdlGetKbState = reinterpret_cast<SdlGetKbStateFn>(tramp);
-            if (!enableNow || MH_EnableHook(fn) == MH_OK) {
-                any = true;
-                log("Hooked SDL3.dll!SDL_GetKeyboardState");
-            } else {
-                g_origSdlGetKbState = nullptr;
-                MH_RemoveHook(fn);
-            }
+            created[count++] = fn;
         }
     }
     if (void* fn = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_PollEvent"))) {
         void* tramp = nullptr;
         if (MH_CreateHook(fn, reinterpret_cast<void*>(&hkSdlPollEvent), &tramp) == MH_OK) {
             g_origSdlPollEvent = reinterpret_cast<SdlPollEventFn>(tramp);
-            if (!enableNow || MH_EnableHook(fn) == MH_OK) {
-                any = true;
-                log("Hooked SDL3.dll!SDL_PollEvent");
-            } else {
-                g_origSdlPollEvent = nullptr;
-                MH_RemoveHook(fn);
-            }
+            created[count++] = fn;
         }
     }
-    if (any) g_sdlHooked = true;
+
+    if (count == 0) return;
+
+    if (enableNow) {
+        // Enable all SDL3 hooks in a single thread-suspension batch instead of 3 sequential freezes.
+        if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
+            for (int i = 0; i < count; ++i) MH_RemoveHook(created[i]);
+            g_origSdlGetBtn = nullptr;
+            g_origSdlGetKbState = nullptr;
+            g_origSdlPollEvent = nullptr;
+            return;
+        }
+    }
+    g_sdlHooked = true;
+    log("Hooked %d SDL3 input functions (batched)", count);
 }
 
 void initInputHooks() {

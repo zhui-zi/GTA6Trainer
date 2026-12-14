@@ -8,20 +8,29 @@ namespace progress {
 constexpr int kCharLucia = 0;
 constexpr int kCharJason = 1;
 
-// Fitness / Wellbeing attribute indices (0..3).
-constexpr int kAttrHealth  = 0;  // Max Health / Physique
-constexpr int kAttrStamina = 1;  // Max Stamina / Cardio
-constexpr int kAttrMelee   = 2;  // Max Melee Stamina / Strength
-constexpr int kAttrFocus   = 3;  // Max Focus
+// Fitness / Wellbeing attribute slots (0..4).
+constexpr int kAttrMuscle  = 0;  // Muscle / Physique (ped attr #29, gym 'muscle')
+constexpr int kAttrHealth  = 1;  // Max Health / Vitality (ped attr #30)
+constexpr int kAttrStamina = 2;  // Max Stamina / Cardio (ped attr #31, gym 'cardio')
+constexpr int kAttrMelee   = 3;  // Max Melee Stamina / Strength (ped attr #32)
+constexpr int kAttrFocus   = 4;  // Max Focus (ped attr #33, gym 'focus')
+constexpr int kAttrCount   = 5;
+
+struct FitnessInfo {
+    int rank    = -1;  // current rank (base + bonus), or -1 if unavailable
+    int maxRank = -1;  // table max rank, or -1 if unavailable
+    int pct     = -1;  // 0..100 normalized percentage, or -1 if unavailable
+};
 
 void init(uint8_t* gameBase);
 void tick();
 
-// Fitness / Attributes (0..100)
-bool isFitnessAvailable();
-int  getFitnessRank(int character, int attrIdx);  // returns 0..100, or -1 if unavailable
-std::string setFitnessRank(int character, int attrIdx, int rank, bool zh);
-std::string setAllFitnessRanks(int character, const int ranks[4], bool zh);
+// Fitness / Attributes (0..100%)
+bool        isFitnessAvailable();
+FitnessInfo getFitnessInfo(int character, int attrSlot);
+int         getFitnessRank(int character, int attrSlot);  // returns 0..100 pct, or -1 if unavailable
+std::string setFitnessRank(int character, int attrSlot, int pct, bool zh);
+std::string setAllFitnessRanks(int character, const int pcts[kAttrCount], bool zh);
 
 // Criminal Profile (levels 0..3: 0=Professional, 1=Hardened, 2=Violent, 3=Psycho)
 bool isCriminalProfileAvailable();

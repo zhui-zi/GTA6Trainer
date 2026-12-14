@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
+#include "types.h"
 
 namespace spawn {
 
@@ -36,6 +38,9 @@ std::string requestPoliceCar(bool useLocalJurisdiction, const std::string& label
 // Returns true if the player is currently driving a trainer-spawned police vehicle.
 bool isInSpawnedPoliceCar();
 
+// Marks a vehicle as player-owned and exempt from theft/tracker reporting.
+void claimVehicle(Vehicle v);
+
 // Applies one or more garment item hashes directly onto the current protagonist ped
 // via the game's Appearance Request pipeline (no ped model swap).
 // If cleanStart is true, starts from body-only capture (keeps face/hair/body, clears old clothes).
@@ -56,6 +61,28 @@ std::string saveCurrentLook(bool zh);
 std::string restoreSavedLook(bool zh);
 
 bool hasSavedLook();
+bool isLookBusy();
+
+// Nearby human ped entry sorted from nearest to farthest.
+struct NearbyPed {
+    Ped      ped{};
+    float    dist        = 0.0f;
+    float    relAngleDeg = 0.0f;  // 0 = front, +90 = right, -90 = left, +-180 = behind
+    bool     isMale      = true;
+    bool     isJason     = false;
+    bool     isLucia     = false;
+    uint64_t model       = 0;
+};
+
+// Scans active human peds around the player (excluding the player) and returns
+// them sorted by distance from nearest to farthest.
+std::vector<NearbyPed> scanNearbyPeds(float maxDist = 120.0f, int maxCount = 40);
+
+// Targeted ped clothing removal & restoration (works on NPCs / companions).
+std::string removePedClothingSlot(Ped target, uint32_t slotHash, const std::string& label, bool zh);
+std::string stripPedToBody(Ped target, bool zh);
+std::string restoreTargetPedLook(Ped target, bool zh);
+bool        hasSavedTargetLook(Ped target);
 
 // Polled once per game tick to finish pending async spawns and appearance requests.
 void tick(bool vehGod);
