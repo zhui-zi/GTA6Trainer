@@ -61,12 +61,13 @@ thread_local uint64_t g_args[32];
 thread_local uint64_t g_ret[4];
 thread_local int32_t  g_argc = 0;
 thread_local uint64_t g_id   = 0;
+thread_local bool     g_nativeSucceeded = false;
 
 // Thread-local VEH guard for safe native calls under GCC/MinGW
 thread_local bool     t_inNative = false;
 thread_local DWORD    t_faultCode = 0;
 thread_local jmp_buf  t_jmpBuf;
-PVOID g_vehHandle = nullptr;
+std::vector<PVOID> g_exceptionHandlers;
 
 std::mutex g_faultMutex;
 std::unordered_map<uint64_t, int> g_faultRun;
@@ -78,6 +79,7 @@ bool g_keyCur[256]  = {};
 bool g_keyPrev[256] = {};
 WORD g_padCur       = 0;
 WORD g_padPrev      = 0;
+bool g_inputFocused = false;
 
 std::atomic<bool>      g_inputBlocked{false};
 std::atomic<ULONGLONG> g_inputBlockAt{0};
@@ -379,6 +381,10 @@ int64_t callIntRaw(NativeHandler h) {
 }
 
 bool isElectedThread(int64_t frame, int64_t thread) {
+    if (frame < g_electStart || (g_chosen >= 0 && frame < g_chosenSeen)) {
+        g_chosen = -1;
+        g_electStart = -1;
+    }
     if (g_chosen >= 0) {
         if (thread == g_chosen) {
             g_chosenSeen = frame;
@@ -517,6 +523,15 @@ void initInputHooks() {
 
 void pollInput() {
     tryHookSdl3(true);
+    DWORD foregroundPid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
+    if (foregroundPid != GetCurrentProcessId()) {
+        g_inputFocused = false;
+        std::fill(std::begin(g_keyCur), std::end(g_keyCur), false);
+        g_padCur = 0;
+        g_sdlPadBits.store(0, std::memory_order_relaxed);
+        return;
+    }
     static constexpr int kTrackedKeys[] = {
         VK_F5, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
         VK_NUMPAD8, VK_NUMPAD2, VK_NUMPAD4, VK_NUMPAD6, VK_NUMPAD5, VK_NUMPAD0,
@@ -553,6 +568,11 @@ void pollInput() {
         if (b & (1u << 13)) g_padCur |= XINPUT_GAMEPAD_DPAD_LEFT;
         if (b & (1u << 14)) g_padCur |= XINPUT_GAMEPAD_DPAD_RIGHT;
     }
+    if (!g_inputFocused) {
+        std::copy(std::begin(g_keyCur), std::end(g_keyCur), g_keyPrev);
+        g_padPrev = g_padCur;
+        g_inputFocused = true;
+    }
 }
 
 void hookPlayerPedId(NativeContext* ctx) {
@@ -574,6 +594,12 @@ void hookPlayerPedId(NativeContext* ctx) {
 }
 
 DWORD WINAPI initThread(LPVOID) {
+    initDataDir();
+    std::wstring logPath  = g_dataDir + L"\\GTA6Trainer.log";
+    std::wstring prevPath = g_dataDir + L"\\GTA6Trainer.prev.log";
+    MoveFileExW(logPath.c_str(), prevPath.c_str(), MOVEFILE_REPLACE_EXISTING);
+    g_logFile = _wfopen(logPath.c_str(), L"w");
+    log("GTA6Trainer starting (XSEmuLauncher plugin)");
     log("Waiting for GTA VI game image...");
     while (g_running.load()) {
         g_base = findGameImage();
@@ -588,42 +614,39 @@ DWORD WINAPI initThread(LPVOID) {
 
     size_t n = scanNatives();
     log("Scanned %zu native handlers", n);
-    cash::init(g_base);
-    spawn::init(g_base);
-    progress::init(g_base);
 
+    const auto fail = [](const char* reason) -> DWORD {
+        log("ERROR: %s", reason);
+        shutdown();
+        return 1;
+    };
     auto itPed   = g_natives.find(kPlayerPedId);
     auto itFrame = g_natives.find(kGetFrameCount);
     auto itThr   = g_natives.find(kThisThread);
     if (itPed == g_natives.end() || itFrame == g_natives.end() || itThr == g_natives.end()) {
-        log("ERROR: Required core natives not found (PLAYER_PED_ID/GET_FRAME_COUNT/GET_ID_OF_THIS_THREAD)");
-        return 1;
+        return fail("Required core natives not found (PLAYER_PED_ID/GET_FRAME_COUNT/GET_ID_OF_THIS_THREAD)");
     }
 
     g_frameCount = itFrame->second;
     g_thisThread = itThr->second;
 
-    g_vehHandle = AddVectoredExceptionHandler(1, nativeVehHandler);
+    if (!registerExceptionHandler(nativeVehHandler, 1)) return fail("Native exception guard unavailable");
+    cash::init(g_base);
+    spawn::init(g_base);
+    progress::init(g_base);
 
-    if (MH_Initialize() != MH_OK) {
-        log("ERROR: MH_Initialize failed");
-        return 1;
-    }
+    if (MH_Initialize() != MH_OK) return fail("MH_Initialize failed");
     initInputHooks();
     if (MH_CreateHook(reinterpret_cast<LPVOID>(itPed->second),
                       reinterpret_cast<LPVOID>(&hookPlayerPedId),
                       reinterpret_cast<LPVOID*>(&g_origPlayerPedId)) != MH_OK) {
-        log("ERROR: MH_CreateHook failed");
-        return 1;
-    }
-    if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
-        log("ERROR: MH_EnableHook(MH_ALL_HOOKS) failed");
-        return 1;
+        return fail("MH_CreateHook failed");
     }
 
-    log("Hook installed on PLAYER_PED_ID (%p)", reinterpret_cast<void*>(itPed->second));
-    overlay::start();
     trainer::init();
+    if (!overlay::start()) return fail("Overlay startup failed");
+    if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) return fail("MH_EnableHook(MH_ALL_HOOKS) failed");
+    log("Hook installed on PLAYER_PED_ID (%p)", reinterpret_cast<void*>(itPed->second));
     return 0;
 }
 
@@ -678,7 +701,10 @@ bool nativeExists(uint64_t id) {
     return g_natives.find(id) != g_natives.end();
 }
 
+bool lastNativeSucceeded() { return g_nativeSucceeded; }
+
 uint64_t* nativeCall() {
+    g_nativeSucceeded = false;
     memset(g_ret, 0, sizeof(g_ret));
     auto it = g_natives.find(g_id);
     if (it == g_natives.end()) {
@@ -724,6 +750,7 @@ uint64_t* nativeCall() {
         auto fit = g_faultRun.find(g_id);
         if (fit != g_faultRun.end()) fit->second = 0;
     }
+    g_nativeSucceeded = fault == 0;
     return g_ret;
 }
 
@@ -732,6 +759,11 @@ bool keyPressed(int vk) { return vk > 0 && vk < 256 && g_keyCur[vk] && !g_keyPre
 bool padDown(WORD mask) { return (g_padCur & mask) == mask; }
 bool padPressed(WORD mask) { return (g_padCur & mask) == mask && (g_padPrev & mask) != mask; }
 void setInputBlocked(bool blocked) {
+    if (!g_inputFocused) {
+        g_inputBlocked.store(false, std::memory_order_relaxed);
+        g_unblockGraceUntil.store(0, std::memory_order_relaxed);
+        return;
+    }
     bool prev = g_inputBlocked.exchange(blocked, std::memory_order_relaxed);
     ULONGLONG now = GetTickCount64();
     if (blocked) {
@@ -743,27 +775,34 @@ void setInputBlocked(bool blocked) {
     }
 }
 
-void start(HMODULE) {
-    initDataDir();
-    std::wstring logPath  = g_dataDir + L"\\GTA6Trainer.log";
-    std::wstring prevPath = g_dataDir + L"\\GTA6Trainer.prev.log";
-    MoveFileExW(logPath.c_str(), prevPath.c_str(), MOVEFILE_REPLACE_EXISTING);
-    g_logFile = _wfopen(logPath.c_str(), L"w");
-    log("GTA6Trainer starting (XSEmuLauncher plugin)");
+bool registerExceptionHandler(PVECTORED_EXCEPTION_HANDLER handler, ULONG first) {
+    PVOID handle = AddVectoredExceptionHandler(first, handler);
+    if (!handle) {
+        log("ERROR: Could not register exception handler");
+        return false;
+    }
+    g_exceptionHandlers.push_back(handle);
+    return true;
+}
+
+bool start(HMODULE) {
     g_running.store(true);
     HANDLE t = CreateThread(nullptr, 0, initThread, nullptr, 0, nullptr);
-    if (t) CloseHandle(t);
+    if (!t) {
+        g_running.store(false);
+        return false;
+    }
+    CloseHandle(t);
+    return true;
 }
 
 void shutdown() {
-    g_running.store(false);
-    overlay::stop();
+    if (!g_running.exchange(false)) return;
     MH_DisableHook(MH_ALL_HOOKS);
     MH_Uninitialize();
-    if (g_vehHandle) {
-        RemoveVectoredExceptionHandler(g_vehHandle);
-        g_vehHandle = nullptr;
-    }
+    overlay::stop();
+    for (auto handle : g_exceptionHandlers) RemoveVectoredExceptionHandler(handle);
+    g_exceptionHandlers.clear();
     std::lock_guard<std::mutex> lock(g_logMutex);
     if (g_logFile) {
         fclose(g_logFile);

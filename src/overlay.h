@@ -6,8 +6,9 @@ namespace overlay {
 
 enum Align { ALIGN_LEFT = 0, ALIGN_CENTER = 1, ALIGN_RIGHT = 2 };
 
-void start();
+bool start();
 void stop();
+bool menuVisible();
 
 // Called on the script tick thread
 void beginFrame();

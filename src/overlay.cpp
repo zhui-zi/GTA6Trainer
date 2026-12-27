@@ -55,6 +55,7 @@ uint64_t               g_toastSeq = 0;
 int                    g_vehicleSpeed = -1;
 
 std::atomic<bool> g_running{false};
+std::atomic<bool> g_menuVisible{false};
 HANDLE            g_thread = nullptr;
 HANDLE            g_wake   = nullptr;
 
@@ -201,6 +202,11 @@ DWORD WINAPI overlayThread(LPVOID) {
     LayeredSurface toastSurf;
     menuSurf.create(wc.hInstance, L"GTA6TrainerMenu");
     toastSurf.create(wc.hInstance, L"GTA6TrainerToast");
+    const auto hideAll = [&] {
+        g_menuVisible = false;
+        menuSurf.hide();
+        toastSurf.hide();
+    };
 
     ID2D1Factory*         d2dFactory = nullptr;
     ID2D1DCRenderTarget*  rt         = nullptr;
@@ -272,9 +278,11 @@ DWORD WINAPI overlayThread(LPVOID) {
             return;
         }
 
-        if (!surf.ensureDib(bw, bh)) return;
+        if (!dwFactory || !surf.ensureDib(bw, bh)) return surf.hide();
         memset(surf.pixels, 0, static_cast<size_t>(surf.dibW) * static_cast<size_t>(bh) * 4);
 
+        if (!rt || !brush) createRenderTarget();
+        bool drawn = false;
         if (rt && brush) {
             RECT bindRc{0, 0, bw, bh};
             if (SUCCEEDED(rt->BindDC(surf.memDC, &bindRc))) {
@@ -301,11 +309,12 @@ DWORD WINAPI overlayThread(LPVOID) {
                         }
                     }
                 }
-                if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
-                    createRenderTarget();
-                }
+                const HRESULT result = rt->EndDraw();
+                drawn = SUCCEEDED(result);
+                if (result == D2DERR_RECREATE_TARGET) createRenderTarget();
             }
         }
+        if (!drawn) return surf.hide();
 
         POINT ptDst{origin.x + bx, origin.y + by};
         SIZE  szWnd{bw, bh};
@@ -314,12 +323,12 @@ DWORD WINAPI overlayThread(LPVOID) {
         bf.BlendOp             = AC_SRC_OVER;
         bf.SourceConstantAlpha = 255;
         bf.AlphaFormat         = AC_SRC_ALPHA;
-        UpdateLayeredWindow(surf.hwnd, nullptr, &ptDst, &szWnd, surf.memDC, &ptSrc, 0, &bf, ULW_ALPHA);
+        if (!UpdateLayeredWindow(surf.hwnd, nullptr, &ptDst, &szWnd, surf.memDC, &ptSrc, 0, &bf, ULW_ALPHA))
+            return surf.hide();
 
         if (!surf.shown) {
-            SetWindowPos(surf.hwnd, HWND_TOPMOST, ptDst.x, ptDst.y, bw, bh,
-                         SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE);
-            surf.shown = true;
+            surf.shown = SetWindowPos(surf.hwnd, HWND_TOPMOST, ptDst.x, ptDst.y, bw, bh,
+                                      SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE) != FALSE;
         }
     };
 
@@ -382,8 +391,7 @@ DWORD WINAPI overlayThread(LPVOID) {
 
         const bool hudEmpty = activeToasts.empty() && vehicleSpeed < 0;
         if (menuCmds.empty() && hudEmpty) {
-            menuSurf.hide();
-            toastSurf.hide();
+            hideAll();
             renderedToastSeq   = curToastSeq;
             renderedToastCount = 0;
             continue;
@@ -393,26 +401,21 @@ DWORD WINAPI overlayThread(LPVOID) {
             cachedGameHwnd = findGameWindow();
         }
         if (!cachedGameHwnd) {
-            menuSurf.hide();
-            toastSurf.hide();
+            hideAll();
             nextWaitMs = 500;
             continue;
         }
 
-        // A stationary vehicle may produce no HUD events while the game is in the background.
-        if (vehicleSpeed >= 0) {
-            nextWaitMs = std::min<DWORD>(nextWaitMs, 250);
-            if (IsIconic(cachedGameHwnd) || GetForegroundWindow() != cachedGameHwnd) {
-                menuSurf.hide();
-                toastSurf.hide();
-                continue;
-            }
+        // Static menus and HUD elements receive no redraw events on focus changes.
+        nextWaitMs = std::min<DWORD>(nextWaitMs, 250);
+        if (IsIconic(cachedGameHwnd) || GetForegroundWindow() != cachedGameHwnd) {
+            hideAll();
+            continue;
         }
 
         RECT rc{};
         if (!GetClientRect(cachedGameHwnd, &rc) || rc.right <= 0 || rc.bottom <= 0) {
-            menuSurf.hide();
-            toastSurf.hide();
+            hideAll();
             nextWaitMs = 500;
             continue;
         }
@@ -430,6 +433,7 @@ DWORD WINAPI overlayThread(LPVOID) {
         } else if (menuDirty || geomChanged || !menuSurf.shown) {
             renderSurface(menuSurf, menuCmds, origin, gw, gh);
         }
+        g_menuVisible = menuSurf.shown;
 
         bool toastDirty = (curToastSeq != renderedToastSeq || activeToasts.size() != renderedToastCount);
         if (hudEmpty) {
@@ -479,14 +483,18 @@ DWORD WINAPI overlayThread(LPVOID) {
 
 }  // namespace
 
-void start() {
-    if (g_running.exchange(true)) return;
+bool start() {
+    if (g_running.exchange(true)) return true;
     g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    g_thread = CreateThread(nullptr, 0, overlayThread, nullptr, 0, nullptr);
+    if (g_wake) g_thread = CreateThread(nullptr, 0, overlayThread, nullptr, 0, nullptr);
+    if (g_thread) return true;
+    stop();
+    return false;
 }
 
 void stop() {
     if (!g_running.exchange(false)) return;
+    g_menuVisible = false;
     if (g_wake) SetEvent(g_wake);
     if (g_thread) {
         WaitForSingleObject(g_thread, 1500);
@@ -498,6 +506,8 @@ void stop() {
         g_wake = nullptr;
     }
 }
+
+bool menuVisible() { return g_menuVisible.load(); }
 
 void beginFrame() {
     g_building.clear();

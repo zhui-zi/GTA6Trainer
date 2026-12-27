@@ -71,7 +71,6 @@ bool g_debitReady = false;
 thread_local volatile bool t_inSafeOp  = false;
 thread_local DWORD   t_safeFault = 0;
 thread_local jmp_buf t_safeJmp;
-PVOID g_veh = nullptr;
 
 LONG CALLBACK cashVehHandler(PEXCEPTION_POINTERS info) {
     if (!t_inSafeOp) return EXCEPTION_CONTINUE_SEARCH;
@@ -235,8 +234,7 @@ void init(uint8_t* gameBase) {
     auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(gameBase + dos->e_lfanew);
     if (nt->OptionalHeader.SizeOfImage < kRvaInvalidTx + sizeof(uint32_t)) return;
     g_gameEnd = gameBase + nt->OptionalHeader.SizeOfImage;
-    if (!g_veh) g_veh = AddVectoredExceptionHandler(0, cashVehHandler);
-    if (!g_veh) return;
+    if (!core::registerExceptionHandler(cashVehHandler)) return;
 
     // GTA VI 1.0.2.1 wallet entry points, checked against Kerosene's wallet.cpp.
     g_ready = matches(kRvaResolvePed, {0x56,0x48,0x83,0xEC,0x20,0xE8,0x86,0x8F,0x1C,0xFB,0x48,0x85}) &&
@@ -297,9 +295,11 @@ Result tick() {
     if (now < g_pending.checkAt) return {};
     Wallet w;
     const auto& old = g_pending.wallet;
-    const bool same = !N::IS_PLAYER_SWITCH_IN_PROGRESS() && readWallet(w) && w.owner == old.owner &&
-                      w.inventory == old.inventory && w.query == old.query;
-    if (same && w.balance != g_pending.expected && now < g_pending.deadline) {
+    const bool switching = N::IS_PLAYER_SWITCH_IN_PROGRESS();
+    const bool available = !switching && readWallet(w);
+    const bool same = available && w.owner == old.owner && w.inventory == old.inventory && w.query == old.query;
+    const bool retryRead = !switching && !available && g_ready && (!w.owner.valid() || w.owner == old.owner);
+    if (now < g_pending.deadline && (retryRead || (same && w.balance != g_pending.expected))) {
         g_pending.checkAt = std::min(g_pending.deadline, now + 100);
         return {};
     }

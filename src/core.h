@@ -8,8 +8,9 @@ namespace core {
 void log(const char* fmt, ...);
 const std::wstring& dataDir();
 
-void start(HMODULE self);
+bool start(HMODULE self);
 void shutdown();
+bool registerExceptionHandler(PVECTORED_EXCEPTION_HANDLER handler, ULONG first = 0);
 
 uint8_t*    gameBase();
 uint32_t    gameBuild();

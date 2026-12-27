@@ -101,7 +101,6 @@ struct PendingWeapon {
 };
 
 uint8_t* g_gameBase = nullptr;
-PVOID    g_veh      = nullptr;
 
 RelationTask                g_relTask;
 PendingWeapon               g_pendingWeap;
@@ -201,7 +200,7 @@ __attribute__((noinline)) bool applyRelationshipPointsSafe(uintptr_t obj, int po
         *reinterpret_cast<int*>(obj + 0x18C)     = low;
         *reinterpret_cast<uint8_t*>(obj + 0x191) = blocked;
         t_inSafe = false;
-        return true;
+        return core::lastNativeSucceeded();
     }
     if (isWritable(obj + 0x188, 16)) {
         *reinterpret_cast<int*>(obj + 0x188)     = high;
@@ -218,7 +217,7 @@ __attribute__((noinline)) bool applyRelationshipGradeSafe(uintptr_t obj, int gra
         N::VI_SET_RELATIONSHIP_GRADE(grade);
         *reinterpret_cast<uint8_t*>(obj + 0x191) = blocked;
         t_inSafe = false;
-        return true;
+        return core::lastNativeSucceeded();
     }
     if (isWritable(obj + 0x191, 1)) {
         *reinterpret_cast<uint8_t*>(obj + 0x191) = blocked;
@@ -228,14 +227,14 @@ __attribute__((noinline)) bool applyRelationshipGradeSafe(uintptr_t obj, int gra
 
 Hash currentWeapon(Ped p) {
     alignas(16) uint64_t data[2]{};
-    N::GET_CURRENT_PED_WEAPON(p, reinterpret_cast<Any>(data), 0, FALSE);
+    if (!N::GET_CURRENT_PED_WEAPON(p, reinterpret_cast<Any>(data), 0, FALSE)) return 0;
     return static_cast<Hash>(data[0]);
 }
 
 int ammoLimit(Ped p, Hash weapon, uint32_t defaultQty = 0) {
     alignas(16) int count[4]{};
-    N::GET_MAX_AMMO(p, count, weapon);
-    const int amount = count[0] > 0 ? count[0] : static_cast<int>(defaultQty);
+    const bool known = N::GET_MAX_AMMO(p, count, weapon) && count[0] > 0;
+    const int amount = known ? count[0] : static_cast<int>(defaultQty);
     return amount > 0 && amount <= 100000 ? amount : 0;
 }
 
@@ -252,7 +251,18 @@ bool fillAmmo(Ped p, Hash weapon, uint32_t defaultQty = 0, bool equipped = false
     if (!type) return false;
     const int amount = ammoLimit(p, weapon, defaultQty);
     if (!amount) return false;
-    return N::GET_PED_AMMO_BY_TYPE(p, type) >= amount || setAmmo(p, type, amount, equipped);
+    const int current = N::GET_PED_AMMO_BY_TYPE(p, type);
+    if (!core::lastNativeSucceeded() || current < 0) return false;
+    return current >= amount || setAmmo(p, type, amount, equipped);
+}
+
+bool weaponQueueBusy() {
+    return g_pendingWeap.deadline || !g_weapQueue.empty() || spawn::weaponGrantPending();
+}
+
+bool readyForAmmo(Ped p) {
+    return p.valid() && p == N::PLAYER_PED_ID() && !N::IS_PLAYER_SWITCH_IN_PROGRESS() &&
+           N::DOES_ENTITY_EXIST(p) && !N::IS_ENTITY_DEAD(p) && !N::IS_PED_DEAD_OR_DYING(p, TRUE);
 }
 
 bool hasWeapon(Ped p, Hash weapon) {
@@ -286,7 +296,13 @@ void tickWeapons(ULONGLONG now) {
         }
         return;
     }
-    if (waiting) return;
+    if (waiting) {
+        if (now >= job.deadline) {
+            g_weapQueue.clear();
+            finish("发放超时，队列已停止: ", "Grant timed out. Queue stopped: ");
+        }
+        return;
+    }
     if (N::IS_PED_CARRYING_WEAPON(p, item.hash) || (!item.autoEquip && hasWeapon(p, item.hash))) {
         fillAmmo(p, item.hash, item.ammoQty);
         if (!item.autoEquip) return finish("已持有: ", "Owned: ");
@@ -306,10 +322,8 @@ void tickWeapons(ULONGLONG now) {
 }  // namespace
 
 void init(uint8_t* gameBase) {
+    if (!core::registerExceptionHandler(progressVehHandler)) return;
     g_gameBase = gameBase;
-    if (!g_veh) {
-        g_veh = AddVectoredExceptionHandler(0, progressVehHandler);
-    }
     core::log("progress: initialized (build=%u, fitness=%d, criminal=%d, relation=%d, weapon=%d)",
               core::gameBuild(),
               isFitnessAvailable() ? 1 : 0,
@@ -423,12 +437,14 @@ FitnessInfo getFitnessInfo(int character, int attrSlot) {
             rank = std::max(0, live.baseRank + live.bonusRank);
         } else if (core::nativeExists(kNatAttrRankGet)) {
             rank = N::GET_ATTRIBUTE_RANK(p, attr);
+            if (!core::lastNativeSucceeded()) rank = -1;
         }
     }
     if (!validRank(rank)) {
         const int id = N::VI_GET_CHARACTER_ID(kFitnessRecords[character]);
-        if (id < 0) return {};
+        if (id < 0 || !core::lastNativeSucceeded()) return {};
         rank = N::VI_GET_CHAR_ATTRIBUTE_RANK(id, attr);
+        if (!core::lastNativeSucceeded()) return {};
     }
     if (!validRank(rank)) return {};
     const int maxRank = g_knownMaxRank[attrSlot];
@@ -447,7 +463,8 @@ std::string setFitnessRank(int character, int attrSlot, int pct, bool zh) {
     if (!p.valid() || N::IS_PLAYER_SWITCH_IN_PROGRESS()) return zh ? "主角未就绪" : "Character not ready";
     const int id = N::VI_GET_CHARACTER_ID(kFitnessRecords[character]);
     const int attr = kPedAttrIdx[attrSlot];
-    if (id < 0 || !validRank(N::VI_GET_CHAR_ATTRIBUTE_RANK(id, attr)))
+    if (id < 0 || !core::lastNativeSucceeded() ||
+        !validRank(N::VI_GET_CHAR_ATTRIBUTE_RANK(id, attr)) || !core::lastNativeSucceeded())
         return zh ? "无法读取目标角色的属性" : "Character attribute unavailable";
     const bool active = activeLead(p, character);
     if (active) {
@@ -455,17 +472,25 @@ std::string setFitnessRank(int character, int attrSlot, int pct, bool zh) {
         if (before.valid) g_knownMaxRank[attrSlot] = before.tableMax;
     }
     const int target = int(std::lround(std::clamp(pct, 0, 100) * g_knownMaxRank[attrSlot] / 100.0));
+    const char* unconfirmed = zh ? "游戏未确认目标属性，请检查当前等级" : "Rank unconfirmed. Check the current value.";
     N::VI_SET_CHAR_ATTRIBUTE_RANK(id, attr, target);
-    if (active && core::nativeExists(kNatAttrBaseRankSet)) N::SET_ATTRIBUTE_BASE_RANK(p, attr, target);
+    if (!core::lastNativeSucceeded()) return unconfirmed;
+    if (active && core::nativeExists(kNatAttrBaseRankSet)) {
+        N::SET_ATTRIBUTE_BASE_RANK(p, attr, target);
+        if (!core::lastNativeSucceeded()) return unconfirmed;
+    }
     const int recorded = N::VI_GET_CHAR_ATTRIBUTE_RANK(id, attr);
+    if (!core::lastNativeSucceeded()) return unconfirmed;
     const auto live = active ? inspectPedAttrSafe(p, attr) : PedAttrState{};
     int observed = recorded;
     if (live.valid) observed = live.baseRank;
-    else if (active && core::nativeExists(kNatAttrRankGet)) observed = N::GET_ATTRIBUTE_RANK(p, attr);
+    else if (active && core::nativeExists(kNatAttrRankGet)) {
+        observed = N::GET_ATTRIBUTE_RANK(p, attr);
+        if (!core::lastNativeSucceeded()) return unconfirmed;
+    }
     core::log("progress: character=%d attribute=%d target=%d stored=%d live=%d",
               character, attr, target, recorded, observed);
-    if (recorded != target || observed != target)
-        return zh ? "游戏未确认目标属性，请检查当前等级" : "Rank unconfirmed. Check the current value.";
+    if (recorded != target || observed != target) return unconfirmed;
     syncRankStat(character, attrSlot, recorded, live);
     if (active) {
         int maxHp = N::GET_ENTITY_MAX_HEALTH(p, FALSE);
@@ -498,6 +523,7 @@ int getCriminalProfileLevel(int character) {
     if (!isCriminalProfileAvailable() || character < 0 || character > 1) return -1;
     const Hash key = kCharKeys[character];
     if (N::VI_GET_CRIMINAL_PROFILE_STATE(key) == 3) return kIrredeemable;
+    if (!core::lastNativeSucceeded()) return -1;
     return mapCriminalEnum(N::VI_GET_CRIMINAL_PROFILE_LEVEL(key));
 }
 
@@ -508,16 +534,21 @@ std::string setCriminalProfileLevel(int character, int targetLevel, bool zh) {
     if (!N::PLAYER_PED_ID().valid() || N::IS_PLAYER_SWITCH_IN_PROGRESS())
         return zh ? "主角未就绪" : "Character not ready";
     const Hash key = kCharKeys[character];
+    const char* unconfirmed = zh ? "游戏未确认犯罪侧写变更" : "Criminal profile change unconfirmed";
     // Irredeemable overrides the score band until the condition is cleared.
     if (targetLevel == kIrredeemable) {
         N::VI_RESET_CRIMINAL_PROFILE_STATE(key, 3);
     } else {
         constexpr float scores[] = {0.0f, -26.0f, -56.0f, -85.0f};
-        if (N::VI_GET_CRIMINAL_PROFILE_STATE(key) != 0) N::VI_RESET_CRIMINAL_PROFILE_STATE(key, 0);
+        const int state = N::VI_GET_CRIMINAL_PROFILE_STATE(key);
+        if (!core::lastNativeSucceeded()) return unconfirmed;
+        if (state != 0) {
+            N::VI_RESET_CRIMINAL_PROFILE_STATE(key, 0);
+            if (!core::lastNativeSucceeded()) return unconfirmed;
+        }
         N::VI_SET_CRIMINAL_PROFILE_SCORE(key, scores[targetLevel]);
     }
-    if (getCriminalProfileLevel(character) != targetLevel)
-        return zh ? "游戏未确认犯罪侧写变更" : "Criminal profile change unconfirmed";
+    if (!core::lastNativeSucceeded() || getCriminalProfileLevel(character) != targetLevel) return unconfirmed;
     return "";
 }
 
@@ -532,7 +563,7 @@ bool isRelationshipAvailable() {
 float getRelationshipPoints() {
     if (!core::nativeExists(kNatRelGet)) return -1.0f;
     float v = N::VI_GET_RELATIONSHIP_POINTS();
-    return std::isfinite(v) && v >= 0.0f && v <= 100.0f ? v : -1.0f;
+    return core::lastNativeSucceeded() && std::isfinite(v) && v >= 0.0f && v <= 100.0f ? v : -1.0f;
 }
 
 std::string setRelationshipPoints(int points, bool zh) {
@@ -554,7 +585,7 @@ std::string setRelationshipPoints(int points, bool zh) {
         return zh ? "亲密度范围异常，已取消调整" : "Invalid relationship bounds";
     g_relTask = {};
     if (!applyRelationshipPointsSafe(obj, points, high, low, blocked)) {
-        core::log("progress: setRelationshipPoints faulted (0x%08lX)", t_fault);
+        core::log("progress: relationship update failed");
         return zh ? "写入亲密度时发生异常" : "Fault while setting relationship";
     }
 
@@ -584,16 +615,25 @@ std::string requestWeapon(uint32_t weaponHash, uint32_t ammoQty, const std::stri
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid() || N::IS_PLAYER_SWITCH_IN_PROGRESS()) return zh ? "主角未就绪" : "Character not ready";
     if (!N::IS_WEAPON_VALID(weaponHash)) return zh ? "当前版本不支持该武器" : "Weapon unavailable";
-    auto same = [&](const WeaponQueueItem& other) { return p == other.owner && weaponHash == other.hash; };
-    if ((g_pendingWeap.deadline && same(g_pendingWeap.item)) ||
-        std::any_of(g_weapQueue.begin(), g_weapQueue.end(), same)) return "";
+    if (!g_pendingWeap.deadline && spawn::weaponGrantPending())
+        return zh ? "请等待武器发放完成" : "Wait for the weapon queue";
+    auto merge = [&](WeaponQueueItem& other) {
+        if (p != other.owner || weaponHash != other.hash) return false;
+        other.autoEquip |= autoEquip;
+        other.ammoQty = std::max(other.ammoQty, ammoQty);
+        return true;
+    };
+    if (g_pendingWeap.deadline && merge(g_pendingWeap.item)) return "";
+    for (auto& queued : g_weapQueue)
+        if (merge(queued)) return "";
     g_weapQueue.push_back({p, weaponHash, ammoQty, label, autoEquip, zh});
     return "";
 }
 
 std::string refillCurrentWeaponAmmo(bool zh) {
-    Ped p = N::PLAYER_PED_ID();
-    if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
+    if (weaponQueueBusy()) return zh ? "请等待武器发放完成" : "Wait for the weapon queue";
+    const Ped p = N::PLAYER_PED_ID();
+    if (!readyForAmmo(p)) return zh ? "主角未就绪" : "Character not ready";
     const auto weapon = currentWeapon(p);
     if (!weapon || !N::GET_PED_AMMO_TYPE_FROM_WEAPON(p, weapon))
         return zh ? "请先装备可补弹的武器" : "Equip a weapon that uses ammo";
@@ -603,14 +643,9 @@ std::string refillCurrentWeaponAmmo(bool zh) {
 }
 
 std::string refillCarriedAmmo(bool zh) {
-    if (g_pendingWeap.deadline || !g_weapQueue.empty() || spawn::weaponGrantPending())
-        return zh ? "请等待武器发放完成" : "Wait for the weapon queue";
+    if (weaponQueueBusy()) return zh ? "请等待武器发放完成" : "Wait for the weapon queue";
     const Ped p = N::PLAYER_PED_ID();
-    const auto ready = [&]() {
-        return p.valid() && p == N::PLAYER_PED_ID() && !N::IS_PLAYER_SWITCH_IN_PROGRESS() &&
-               N::DOES_ENTITY_EXIST(p) && !N::IS_ENTITY_DEAD(p) && !N::IS_PED_DEAD_OR_DYING(p, TRUE);
-    };
-    if (!ready()) return zh ? "主角未就绪" : "Character not ready";
+    if (!readyForAmmo(p)) return zh ? "主角未就绪" : "Character not ready";
 
     // Weapons can share a reserve. Query the equipped weapon even if it is outside the catalog.
     std::unordered_map<Hash, int> limits;
@@ -630,12 +665,12 @@ std::string refillCarriedAmmo(bool zh) {
             if (hash != equipped && N::IS_WEAPON_VALID(hash) && N::IS_PED_CARRYING_WEAPON(p, hash)) collect(hash);
         }
     }
-    if (!ready()) return zh ? "角色已切换，补弹中止" : "Character changed. Refill cancelled";
+    if (!readyForAmmo(p)) return zh ? "角色已切换，补弹中止" : "Character changed. Refill cancelled";
     if (limits.empty()) return zh ? "随身没有可补弹的武器" : "No carried weapons use ammo";
     int filled = 0, full = 0, skipped = 0;
     for (const auto& [type, limit] : limits) {
         const int current = N::GET_PED_AMMO_BY_TYPE(p, type);
-        if (!limit || current < 0) ++skipped;
+        if (!limit || !core::lastNativeSucceeded() || current < 0) ++skipped;
         else if (current >= limit) ++full;
         else if (setAmmo(p, type, limit, type == equippedType)) ++filled;
         else ++skipped;
@@ -835,16 +870,18 @@ uint32_t resolveGarmentSlotHash(uint32_t itemHash) {
     return 0;
 }
 
-__attribute__((noinline)) bool submitWardrobeItemSafe(uintptr_t invPtr,
-                                                      uint64_t wardrobeGuidLo,
-                                                      uint64_t wardrobeGuidHi,
-                                                      uint32_t itemHash,
-                                                      uint32_t slotHash,
-                                                      uint32_t invalidTx,
-                                                      uint32_t& outTxId) {
+enum class GrantStatus { Unavailable, Submitted, Rejected, Unconfirmed };
+
+__attribute__((noinline)) GrantStatus submitWardrobeItemSafe(uintptr_t invPtr,
+                                                             uint64_t wardrobeGuidLo,
+                                                             uint64_t wardrobeGuidHi,
+                                                             uint32_t itemHash,
+                                                             uint32_t slotHash,
+                                                             uint32_t invalidTx,
+                                                             uint32_t& outTxId) {
     outTxId = invalidTx;
-    if (!g_gameBase || !invPtr || !itemHash) return false;
-    if (!isExecutableRva(kRvaInvAddItem) || !isExecutableRva(kRvaInvAddItemDtor)) return false;
+    if (!g_gameBase || !invPtr || !itemHash || !isExecutableRva(kRvaInvAddItem) ||
+        !isExecutableRva(kRvaInvAddItemDtor)) return GrantStatus::Unavailable;
 
     InvAddItemRequest req{};
     req.vtable = g_gameBase + kRvaInvAddReqVtbl;
@@ -877,10 +914,10 @@ __attribute__((noinline)) bool submitWardrobeItemSafe(uintptr_t invPtr,
         dtorFn(&req);
         t_inSafe = false;
         outTxId = tx;
-        return tx != invalidTx;
+        return tx != invalidTx ? GrantStatus::Submitted : GrantStatus::Rejected;
     }
     core::log("wardrobe: InvAddItem faulted (0x%08lX) item=0x%08X slot=0x%08X", t_fault, itemHash, slotHash);
-    return false;
+    return GrantStatus::Unconfirmed;
 }
 
 }  // namespace
@@ -939,15 +976,15 @@ WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
     if (childCnt > 0 && childCnt <= 2048 && childArr) {
         for (uint16_t i = 0; i < childCnt; ++i) {
             uintptr_t ch = 0;
-            if (!safeRead(childArr + static_cast<uintptr_t>(i) * 8, ch) || !ch) continue;
+            if (!safeRead(childArr + static_cast<uintptr_t>(i) * 8, ch)) return res;
+            if (!ch) continue;
             uintptr_t meta = 0;
             uint32_t h = 0, s = 0;
-            if (safeRead(ch + 0x38, meta) && meta && safeRead(meta + 0x08, h) && h) {
-                owned.insert(h);
-                if (!calibItem && safeRead(ch + 0x40, s) && s == 0x025DD593u) {
-                    calibItem = h;
-                    calibSlot = s;
-                }
+            if (!safeRead(ch + 0x38, meta) || !meta || !safeRead(meta + 0x08, h) || !h) return res;
+            owned.insert(h);
+            if (!calibItem && safeRead(ch + 0x40, s) && s == 0x025DD593u) {
+                calibItem = h;
+                calibSlot = s;
             }
         }
         if (!calibItem) {
@@ -994,12 +1031,19 @@ WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
         }
         uint32_t slot = resolveGarmentSlotHash(item);
         uint32_t txId = invalidTx;
-        bool ok = submitWardrobeItemSafe(invPtr, guidLo, guidHi, item, slot, invalidTx, txId);
-        if (!ok && slot != 0) {
-            // Retry with slot=0 (auto-slot) in case the calibrated slot wasn't accepted
-            ok = submitWardrobeItemSafe(invPtr, guidLo, guidHi, item, 0, invalidTx, txId);
+        auto status = submitWardrobeItemSafe(invPtr, guidLo, guidHi, item, slot, invalidTx, txId);
+        if (status == GrantStatus::Rejected && slot != 0) {
+            slot = 0;
+            status = submitWardrobeItemSafe(invPtr, guidLo, guidHi, item, slot, invalidTx, txId);
         }
-        if (ok) {
+        if (status == GrantStatus::Unconfirmed) {
+            // The transaction may have been accepted before cleanup failed.
+            pending[item] = now + 3000;
+            ++res.pending;
+            res.unsupported += count - i - 1;
+            break;
+        }
+        if (status == GrantStatus::Submitted) {
             ++res.submitted;
             pending[item] = now + 3000;
             core::log("wardrobe: submitted item=0x%08X slot=0x%08X -> tx=0x%08X", item, slot, txId);

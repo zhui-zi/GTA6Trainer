@@ -9,6 +9,8 @@ void      nativeInit(uint64_t id);
 void      nativePush64(uint64_t cell);
 uint64_t* nativeCall();
 bool      nativeExists(uint64_t id);
+// Check immediately after a call when zero is also a valid result.
+bool      lastNativeSucceeded();
 
 template <typename T>
 inline void pushArg(const T& v) {

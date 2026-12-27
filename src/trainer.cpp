@@ -286,7 +286,6 @@ struct WantedState {
 } g_wanted;
 Hash g_cycleWeather = 0;
 bool g_applyGravity = false;
-Ped   g_aimedPed{};
 Ped   g_lastAutoStrippedPed{};
 std::vector<spawn::NearbyPed> g_nearbyPeds;
 int                           g_nearbyPedIdx  = 0;
@@ -305,7 +304,9 @@ std::wstring configPath() {
 }
 
 bool saveConfig(bool showToast = false) {
-    std::ofstream f(configPath().c_str(), std::ios::out | std::ios::trunc);
+    const auto path = configPath();
+    const auto temp = path + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+    std::ofstream f(temp.c_str(), std::ios::out | std::ios::trunc);
     if (!f) {
         overlay::toast(L("无法写入配置文件", "Could not write settings"));
         return false;
@@ -344,9 +345,13 @@ bool saveConfig(bool showToast = false) {
         }
     }
     f.close();
-    if (!f) overlay::toast(L("配置保存失败", "Could not save settings"));
-    else if (showToast) overlay::toast(L("配置已保存", "Configuration saved"));
-    return static_cast<bool>(f);
+    if (!f || !MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(temp.c_str());
+        overlay::toast(L("配置保存失败", "Could not save settings"));
+        return false;
+    }
+    if (showToast) overlay::toast(L("配置已保存", "Configuration saved"));
+    return true;
 }
 
 template <class T>
@@ -431,12 +436,18 @@ Entity currentMover() {
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return p;
     Vehicle v = N::GET_VEHICLE_PED_IS_USING(p, FALSE);
+    if (!core::lastNativeSucceeded()) return {};
     return v.valid() ? v : p;
 }
 
 bool validPosition(Vector3 pos) {
     return std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z) &&
            std::abs(pos.x) < 50000.0f && std::abs(pos.y) < 50000.0f && std::abs(pos.z) < 10000.0f;
+}
+
+bool readPosition(Entity e, Vector3& pos) {
+    pos = N::GET_ENTITY_COORDS(e, FALSE);
+    return core::lastNativeSucceeded() && validPosition(pos);
 }
 
 void teleportRaw(Entity e, Vector3 pos) {
@@ -481,8 +492,10 @@ void startSafeTeleport(Vector3 dest, const std::string& label, TeleportMode mode
         overlay::toast(L("当前无法传送", "Teleport unavailable"));
         return;
     }
-    const Vector3 origin = N::GET_ENTITY_COORDS(mover, FALSE);
+    Vector3 origin{};
+    const bool haveOrigin = readPosition(mover, origin);
     const float heading = N::GET_ENTITY_HEADING(mover);
+    bool resolved = haveOrigin && core::lastNativeSucceeded() && std::isfinite(heading);
     if (mode == TeleportMode::Undo) {
         if (g_lastTeleport.owner != owner) {
             overlay::toast(L("没有可撤销的传送", "No teleport to undo"));
@@ -491,11 +504,12 @@ void startSafeTeleport(Vector3 dest, const std::string& label, TeleportMode mode
         dest = g_lastTeleport.pos;
     } else if (mode == TeleportMode::Forward) {
         dest = N::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(mover, {0.f, 15.f, 0.5f});
+        resolved = resolved && core::lastNativeSucceeded();
     } else if (mode == TeleportMode::Up) {
         dest = origin;
         dest.z += 40.f;
     }
-    if (!validPosition(origin) || !validPosition(dest) || !std::isfinite(heading)) {
+    if (!resolved || !validPosition(dest)) {
         overlay::toast(L("传送坐标无效", "Invalid teleport position"));
         return;
     }
@@ -541,12 +555,15 @@ void tickTeleport() {
     const auto now = GetTickCount64();
     const Entity e = g_tp.mover;
     const bool exists = N::DOES_ENTITY_EXIST(e) != 0;
+    const bool checked = core::lastNativeSucceeded();
     if (!exists || g_tp.origin.owner != N::PLAYER_PED_ID() || e != currentMover() ||
         N::IS_PLAYER_SWITCH_IN_PROGRESS() || N::IS_ENTITY_DEAD(e) || N::IS_PED_DEAD_OR_DYING(g_tp.origin.owner, TRUE)) {
         if (g_tp.active && exists && !isJump(g_tp.mode)) {
             N::REQUEST_COLLISION_AT_COORD(g_tp.origin.pos);
             teleportRaw(e, g_tp.origin.pos);
             N::SET_ENTITY_HEADING(e, g_tp.origin.heading);
+            N::FREEZE_ENTITY_POSITION(e, FALSE);
+        } else if (g_tp.active && !checked && !isJump(g_tp.mode) && e == currentMover()) {
             N::FREEZE_ENTITY_POSITION(e, FALSE);
         }
         if (g_tp.active) overlay::toast(L("传送已中止", "Teleport cancelled"));
@@ -555,9 +572,9 @@ void tickTeleport() {
     }
 
     if (isJump(g_tp.mode)) {
-        const auto pos = N::GET_ENTITY_COORDS(e, FALSE);
+        Vector3 pos{};
         const auto& dest = g_tp.dest;
-        if (validPosition(pos) && std::hypot(pos.x - dest.x, pos.y - dest.y, pos.z - dest.z) < 5.f) {
+        if (readPosition(e, pos) && std::hypot(pos.x - dest.x, pos.y - dest.y, pos.z - dest.z) < 5.f) {
             g_lastTeleport = g_tp.origin;
         } else if (now - g_tp.started < 500) {
             return;
@@ -569,9 +586,9 @@ void tickTeleport() {
     }
 
     if (g_tp.watchUntil) {
-        const Vector3 cur = N::GET_ENTITY_COORDS(e, FALSE);
+        Vector3 cur{};
         const Vector3 at = g_tp.landing;
-        if (now >= g_tp.watchUntil || g_st.noclip || std::hypot(cur.x - at.x, cur.y - at.y) > 6.0f) {
+        if (now >= g_tp.watchUntil || g_st.noclip || !readPosition(e, cur) || std::hypot(cur.x - at.x, cur.y - at.y) > 6.0f) {
             g_tp = {};
         } else if (cur.z < at.z - 5.0f) {
             returnFromTeleport(now);
@@ -605,8 +622,8 @@ void tickTeleport() {
     teleportRaw(e, at);
     // Some locations return stable terrain before the collision flag updates.
     const bool stableGround = g_tp.groundSince && now - g_tp.groundSince >= 600;
-    const auto pos = N::GET_ENTITY_COORDS(e, FALSE);
-    const bool arrived = validPosition(pos) && std::hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z) < 5.f;
+    Vector3 pos{};
+    const bool arrived = readPosition(e, pos) && std::hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z) < 5.f;
     const bool loaded = candidate && arrived && now - g_tp.stableSince >= 250 &&
                         (N::HAS_COLLISION_LOADED_AROUND_ENTITY(e) || stableGround);
     if (!loaded) {
@@ -762,17 +779,18 @@ void releaseWantedCap() {
     g_wanted.sixStars = false;
 }
 
-void rememberWantedCap() {
-    if (g_wanted.previousCap >= 0) return;
-    int limit = N::GET_MAX_WANTED_LEVEL();
-    g_wanted.previousCap = (limit >= 1 && limit <= 5) ? limit : 5;
+bool rememberWantedCap() {
+    if (g_wanted.previousCap >= 0) return true;
+    const int limit = N::GET_MAX_WANTED_LEVEL();
+    if (!core::lastNativeSucceeded() || limit < 0 || limit > 6) return false;
+    g_wanted.previousCap = limit;
+    return true;
 }
 
 void setWantedSuppressed(Ped p, bool active) {
     if (active) {
-        rememberWantedCap();
+        if (rememberWantedCap()) N::SET_MAX_WANTED_LEVEL(0);
         g_wanted.sixStars = false;
-        N::SET_MAX_WANTED_LEVEL(0);
         N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
         N::CLEAR_PLAYER_WANTED_LEVEL(p);
     } else if (g_player.noWanted) {
@@ -795,7 +813,12 @@ void clearWantedNow() {
 void changeWanted(int dir) {
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return;
-    int level = std::clamp(N::GET_PLAYER_WANTED_LEVEL(p) + dir, 0, 6);
+    const int current = N::GET_PLAYER_WANTED_LEVEL(p);
+    if (!core::lastNativeSucceeded() || current < 0 || current > 6) {
+        overlay::toast(L("无法读取通缉星级", "Wanted level unavailable"));
+        return;
+    }
+    const int level = std::clamp(current + dir, 0, 6);
     if (level == 0) return clearWantedNow();
     if (g_st.policeCarNoWanted && spawn::isInSpawnedPoliceCar()) {
         overlay::toast(L("当前警车已启用免通缉", "Wanted levels disabled in this police car"));
@@ -811,10 +834,13 @@ void changeWanted(int dir) {
     }
     g_wanted.clearUntil = g_wanted.watchUntil = 0;
     setWantedSuppressed(p, false);
+    if (level == 6 && !rememberWantedCap()) {
+        overlay::toast(L("无法读取通缉上限", "Wanted limit unavailable"));
+        return;
+    }
     // The raise native cannot lower an existing level.
     N::CLEAR_PLAYER_WANTED_LEVEL(p);
     if (level == 6) {
-        rememberWantedCap();
         N::SET_MAX_WANTED_LEVEL(6);
         N::SET_MAX_WANTED_SCORE(20000);
         g_wanted.sixStars = true;
@@ -834,6 +860,7 @@ void tickWanted(Ped p, bool policeCar) {
     setWantedSuppressed(p, suppress);
     if (g_wanted.watchUntil) {
         int stars = N::GET_PLAYER_WANTED_LEVEL(p);
+        if (!core::lastNativeSucceeded()) stars = -1;
         if (stars > 0 && !suppress && !g_wanted.retried) {
             g_wanted.retried = true;
             g_wanted.clearUntil = now + 1000;
@@ -845,7 +872,7 @@ void tickWanted(Ped p, bool policeCar) {
                                       : L("未能清除通缉", "Wanted level still active"));
         }
     }
-    if (g_wanted.sixStars && N::GET_PLAYER_WANTED_LEVEL(p) == 0) releaseWantedCap();
+    if (g_wanted.sixStars && N::GET_PLAYER_WANTED_LEVEL(p) == 0 && core::lastNativeSucceeded()) releaseWantedCap();
 }
 
 void applyWeather(int idx) {
@@ -914,7 +941,8 @@ void tickNoclip(Entity mover) {
     const float up = float(core::keyDown(VK_SPACE)) - float(core::keyDown(VK_CONTROL));
     if (fwd == 0 && right == 0 && up == 0) return;
 
-    Vector3 pos = N::GET_ENTITY_COORDS(mover, FALSE);
+    Vector3 pos{};
+    if (!readPosition(mover, pos)) return;
     Vector3 cam = N::GET_GAMEPLAY_CAM_COORD();
     float dx = pos.x - cam.x, dy = pos.y - cam.y, dz = pos.z + 0.4f - cam.z;
     const float horizontal = std::hypot(dx, dy);
@@ -1003,12 +1031,9 @@ Ped resolveAimedPed() {
     }
     if (hit && cand.valid() && cand != self &&
         N::DOES_ENTITY_EXIST(cand) && N::IS_ENTITY_A_PED(cand) && N::IS_PED_HUMAN(cand)) {
-        g_aimedPed = cand;
+        return cand;
     }
-    if (g_aimedPed.valid() && (!N::DOES_ENTITY_EXIST(g_aimedPed) || g_aimedPed == self)) {
-        g_aimedPed = Ped{};
-    }
-    return g_aimedPed;
+    return {};
 }
 
 void setVehicleProtection(Vehicle v, bool on) {
@@ -1056,22 +1081,23 @@ void tickVehicleUtilities(Vehicle v) {
     }
     speed.nextCheck = now + 100;
     const float raw = N::GET_ENTITY_SPEED(v);
-    const bool valid = std::isfinite(raw) && raw >= 0.f && raw < 500.f;
+    const bool valid = core::lastNativeSucceeded() && std::isfinite(raw) && raw >= 0.f && raw < 500.f;
     // Some runners report zero while moving. Ignore jumps and long gaps between samples.
     if (valid && raw > 0.f) {
         speed.measuredAt = 0;
         speed.measured = -1.f;
     } else if (!speed.measuredAt || now - speed.measuredAt >= 500) {
-        const Vector3 pos = N::GET_ENTITY_COORDS(v, FALSE);
+        Vector3 pos{};
+        const bool havePosition = readPosition(v, pos);
         const auto dt = now - speed.measuredAt;
         speed.measured = -1.f;
-        if (speed.measuredAt && dt <= 1000 && validPosition(pos)) {
+        if (speed.measuredAt && dt <= 1000 && havePosition) {
             const auto& old = speed.position;
             const float mps = std::hypot(pos.x - old.x, pos.y - old.y, pos.z - old.z) * 1000.f / dt;
             if (mps < 500.f) speed.measured = mps;
         }
         speed.position = pos;
-        speed.measuredAt = validPosition(pos) ? now : 0;
+        speed.measuredAt = havePosition ? now : 0;
     }
     const float mps = !valid || (raw == 0.f && speed.measured >= 1.f) ? speed.measured : raw;
     show(mps < 0.f ? -1 : static_cast<int>(std::lround(mps * 3.6f)));
@@ -1106,7 +1132,8 @@ void recoverLanding(Ped p) {
     const bool airborne = N::IS_ENTITY_IN_AIR(p);
     if (!airborne && !fall.airborne && !fall.landed) return;
     const float z = N::GET_ENTITY_COORDS(p, FALSE).z;
-    if (!std::isfinite(z) || ((fall.airborne || fall.landed) && std::abs(fall.last - z) > 15.f)) {
+    if (!core::lastNativeSucceeded() || !std::isfinite(z) ||
+        ((fall.airborne || fall.landed) && std::abs(fall.last - z) > 15.f)) {
         fall = {};
         return;
     }
@@ -1200,8 +1227,8 @@ void tickContinuousFeatures() {
         Entity target{};
         int pidx = N::GET_PLAYER_INDEX();
         if (N::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(pidx, reinterpret_cast<Any>(&target)) && target.valid()) {
-            Vector3 tc = N::GET_ENTITY_COORDS(target, FALSE);
-            N::ADD_EXPLOSION(tc, 2, 1.0f, TRUE, FALSE, 0.35f);
+            Vector3 tc{};
+            if (readPosition(target, tc)) N::ADD_EXPLOSION(tc, 2, 1.0f, TRUE, FALSE, 0.35f);
         }
     }
 
@@ -1986,6 +2013,10 @@ std::vector<MenuItem> buildItems(Page page) {
                 return;
             }
             Vector3 wp = N::GET_WAYPOINT_COORDS();
+            if (!core::lastNativeSucceeded()) {
+                overlay::toast(L("无法读取标记点", "Waypoint unavailable"));
+                return;
+            }
             startSafeTeleport(wp, L("地图标记点", "Waypoint"));
         });
         addAct("撤销上次传送", "Undo Last Teleport", []() {
@@ -2012,9 +2043,11 @@ std::vector<MenuItem> buildItems(Page page) {
             items.push_back({g_st.zh ? saveZh : saveEn, "", ItemKind::Action, false, [i]() {
                 if (teleportBusy()) return;
                 Entity e = currentMover();
-                if (!e.valid()) return;
-                Vector3 c = N::GET_ENTITY_COORDS(e, FALSE);
-                if (!validPosition(c)) return;
+                Vector3 c{};
+                if (!e.valid() || N::IS_PLAYER_SWITCH_IN_PROGRESS() || !readPosition(e, c)) {
+                    overlay::toast(L("无法读取当前位置", "Position unavailable"));
+                    return;
+                }
                 const auto previous = g_st.slots[i];
                 g_st.slots[i] = {true, c.x, c.y, c.z};
                 if (!saveConfig()) {
@@ -2067,9 +2100,14 @@ std::vector<MenuItem> buildItems(Page page) {
         addTog("周围行人恐慌逃跑", "Nearby Peds Flee", g_st.pedsFlee);
         addAct("清除附近区域 (100m)", "Clear Nearby Area (100m)", []() {
             Ped p = N::PLAYER_PED_ID();
-            if (!p.valid()) return;
-            N::CLEAR_AREA(N::GET_ENTITY_COORDS(p, FALSE), 100.0f, 0);
-            overlay::toast(L("已清理附近区域", "Area cleared"));
+            Vector3 pos{};
+            if (!p.valid() || !readPosition(p, pos)) {
+                overlay::toast(L("无法读取当前位置", "Position unavailable"));
+                return;
+            }
+            N::CLEAR_AREA(pos, 100.0f, 0);
+            overlay::toast(core::lastNativeSucceeded() ? L("已清理附近区域", "Area cleared")
+                                                      : L("清理附近区域失败", "Could not clear area"));
         });
     } else if (page == Page::WorldTime) {
         {
@@ -2095,9 +2133,9 @@ std::vector<MenuItem> buildItems(Page page) {
         addInfo("已绑定原生函数", "Bound Natives", std::to_string(core::nativeCount()));
         {
             Ped p = N::PLAYER_PED_ID();
-            Vector3 c = p.valid() ? N::GET_ENTITY_COORDS(p, FALSE) : Vector3{};
-            char posBuf[64];
-            snprintf(posBuf, sizeof(posBuf), "%.1f, %.1f, %.1f", c.x, c.y, c.z);
+            Vector3 c{};
+            char posBuf[64] = "--";
+            if (p.valid() && readPosition(p, c)) snprintf(posBuf, sizeof(posBuf), "%.1f, %.1f, %.1f", c.x, c.y, c.z);
             addInfo("当前坐标 (X,Y,Z)", "Coords (X,Y,Z)", posBuf);
         }
         addInfo("快捷键", "Menu Hotkey", "F5 / RB+Left");
@@ -2289,8 +2327,9 @@ void onTick() {
         g_menuWasOpen = true;
     }
 
-    bool changed = (!toggleKey && !togglePad) ? handleMenuInput(s_cachedItems) : false;
-    core::setInputBlocked(g_menuOpen);
+    const bool visible = overlay::menuVisible();
+    bool changed = visible && !toggleKey && !togglePad && handleMenuInput(s_cachedItems);
+    core::setInputBlocked(g_menuOpen && visible);
     if (!g_menuOpen) {
         renderMenu({});
         g_menuWasOpen = false;
