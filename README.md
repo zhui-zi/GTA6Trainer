@@ -11,13 +11,16 @@ Standalone native x64 trainer DLL for **Grand Theft Auto VI** (offline story mod
 - **Dynamic Native & VM Binding**: Scans the mapped game image's PE `.pdata` exception table for native handlers, detours `PLAYER_PED_ID` with script-thread election, and resolves the runner's TLS slot dynamically at runtime.
 
 ## Features
-- **Cash**: Live carried cash balance readout, one-click story cash refill (`+$250,000` up to carried cap via VM `playercash`), and optional auto-refill when below `$15,000`.
-- **Player**: God Mode, Heal & Refill All Vitals, Never Wanted, Clear/Set Wanted Level (0–5), Police Ignore, Everyone Ignore, Invisible, No Ragdoll, Move Speed Multiplier (`1.0x–3.0x`), Noclip (`WASD` + `Space`/`Ctrl` + `Shift`), Gravity Levels (Normal / Low / Moon / Zero).
-- **Weapons & Combat**: Infinite Ammo Clip, Explosive Aim Shots, Nearby Peds Flee, Clear Ped Tasks.
-- **Vehicle & Spawner**: Non-blocking async vehicle spawner (`VI_CREATE_VEHICLE_ASYNC`) with **9 categories and 143 verified GTA VI models** (Hyper/Super, Sports, Muscle, Off-Road/SUV, Motorbikes, Aircraft, Police/Military, Boats, Classic/Luxury), Auto Warp Into Spawned Vehicle, Vehicle God Mode (no tire burst / no engine fire / no damage), Repair & Clean, Instant Nitro Boost, Engine Power Multiplier (`1x–16x`), Seatbelt, Flip Upright, Force Engine On, Unlock Doors.
-- **Teleport**: Safe Waypoint Teleport (collision streaming + ground Z probe), 12 verified Leonida / Vice City landmarks, Forward 15 m, Up 40 m, and 3 persistent custom position slots.
-- **World & Time**: Adjust Clock (`±1h` / Morning / Noon / Sunset / Midnight), Pause Clock, 11 verified GTA VI weather presets + Restore Dynamic Weather, Time Scale (`0.25x–2.0x`), No Traffic, No Pedestrians, Clear Nearby Area (100 m).
-- **Settings**: Bilingual UI (`简体中文` / `English`), persistent config and logs stored cleanly in `%LOCALAPPDATA%\GTA6Trainer\`.
+
+- **Cash** — View, add, remove, fill or clear the active character's wallet. Cash caps at \$20,000. Optional auto-refill triggers below \$15,000. Balance checks exclude bank and stash funds.
+- **Player** — Health and vitals, invincibility, invisibility, wanted levels 0–6, police and civilian reactions, ragdoll protection and movement speed. Noclip uses WASD, Space, Ctrl and Shift.
+- **Progression** — Five character attributes, criminal profile and relationship points. Attribute percentages and gym training levels are separate.
+- **Wardrobe** — Character-specific outfits, individual garments, saved looks and batch restoration. Optional wardrobe updates run after the game accepts the outfit.
+- **Weapons** — 130 weapon and tool entries in 16 categories, a tactical loadout, ammo refill, infinite clip and explosive shots. Available items depend on the game build and free weapon slots.
+- **Vehicles** — 327 model entries in 15 categories, local and patrol police cars, model streaming, optional driver placement and replacement of the previous empty vehicle. Includes protection, repairs, power, boost, seatbelt, upright recovery, engine and door controls.
+- **Teleport** — Map waypoints with terrain and collision checks, 12 landmarks, 3 saved positions, forward and vertical jumps. Saved positions retain their exact height.
+- **World** — Clock presets, time scale, gravity, 33 weather presets, dynamic weather, traffic and pedestrian density, area clearing.
+- **Settings** — English and Simplified Chinese menus. Settings and logs reside in `%LOCALAPPDATA%\GTA6Trainer\`.
 
 ## Installation (XSEmuLauncher)
 1. Download `GTA6Trainer-XSEmu.zip` from [Releases](../../releases/latest) (or build from source).
@@ -44,6 +47,12 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 Outputs:
 - `dist/GTA6Trainer.dll`
 - `dist/GTA6Trainer-XSEmu.zip` (plugin-ready archive for XSEmuLauncher)
+
+## References
+
+- [Kerosene 0.15.0-alpha](https://github.com/ACDevkit/Kerosene/tree/b811081d50ae3c2062f5ef79d50c26043cdca6e1) — gameplay behavior, wallet checks and catalog data. [MIT license and copyright notice](https://github.com/ACDevkit/Kerosene/blob/b811081d50ae3c2062f5ef79d50c26043cdca6e1/LICENSE).
+- [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) — native names and signatures adapted to the local wrappers under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- ViceViewerVI / OpenVI-CE — model names. [Source credits](https://github.com/ACDevkit/Kerosene/blob/b811081d50ae3c2062f5ef79d50c26043cdca6e1/release/THIRD-PARTY.txt).
 
 ## Disclaimer
 Offline story mode only. Not affiliated with Rockstar Games or Take-Two Interactive.

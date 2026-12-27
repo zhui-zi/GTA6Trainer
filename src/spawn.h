@@ -22,18 +22,23 @@ enum class Protagonist : uint8_t {
 
 void init(uint8_t* gameBase);
 bool isAvailable();
+bool isVehicleModelAvailable(uint64_t key);
 Protagonist currentProtagonist();
+
+// One inventory grant may be in flight at a time.
+bool startWeaponGrant(Ped owner, Hash weapon);
+bool weaponGrantPending();
 
 // Starts an async vehicle spawn in front of the player with ground placement
 // and optional replacement of the previous spawned vehicle.
 // Returns empty string if started, or an error description.
 std::string requestVehicle(uint64_t modelKey, const std::string& label,
-                           VehKind kind, bool warpInto, bool replaceLast, bool vehGod);
+                           VehKind kind, bool warpInto, bool replaceLast, bool zh);
 
 // Spawns an authentic police vehicle (with working lightbar, siren, and livery) using
 // the game's police population sets (local jurisdiction or fallback patrol set).
 std::string requestPoliceCar(bool useLocalJurisdiction, const std::string& label,
-                             bool warpInto, bool replaceLast, bool vehGod, bool zh);
+                             bool warpInto, bool replaceLast, bool zh);
 
 // Returns true if the player is currently driving a trainer-spawned police vehicle.
 bool isInSpawnedPoliceCar();
@@ -46,7 +51,7 @@ void claimVehicle(Vehicle v);
 // If cleanStart is true, starts from body-only capture (keeps face/hair/body, clears old clothes).
 // If requiredChar != Unknown, rejects application when the active protagonist does not match.
 std::string applyGarments(const uint32_t* items, int count, const std::string& label,
-                          bool cleanStart, bool zh, Protagonist requiredChar = Protagonist::Unknown);
+                          bool cleanStart, bool zh, Protagonist requiredChar, bool grant);
 
 // Removes a single clothing slot (e.g. hats, masks, jackets) from the protagonist.
 std::string removeClothingSlot(uint32_t slotHash, const std::string& label, bool zh);
@@ -82,7 +87,9 @@ std::vector<NearbyPed> scanNearbyPeds(float maxDist = 120.0f, int maxCount = 40)
 std::string removePedClothingSlot(Ped target, uint32_t slotHash, const std::string& label, bool zh);
 std::string stripPedToBody(Ped target, bool zh);
 std::string restoreTargetPedLook(Ped target, bool zh);
+std::string restoreAllTargetPedLooks(bool zh);
 bool        hasSavedTargetLook(Ped target);
+int         savedTargetLookCount();
 
 // Polled once per game tick to finish pending async spawns and appearance requests.
 void tick(bool vehGod);

@@ -56,23 +56,45 @@ struct WeatherPreset {
 };
 
 constexpr WeatherPreset kWeathers[] = {
-    {"sunny",                   "晴朗",     "Sunny"},
-    {"am_clear",                "晴空万里", "Clear"},
-    {"highpressure",            "高压晴天", "High Pressure"},
-    {"am_mixed",                "多云",     "Partly Cloudy"},
-    {"fog",                     "薄雾",     "Light Fog"},
-    {"am_fog",                  "大雾",     "Heavy Fog"},
-    {"am_heavyrain",            "暴雨",     "Heavy Rain"},
-    {"am_thunder_storm",        "雷暴",     "Thunderstorm"},
-    {"am_thunder_lightning_au", "闪电风暴", "Lightning Storm"},
-    {"am_tropical_storm",       "热带风暴", "Tropical Storm"},
-    {"hurricane",               "飓风",     "Hurricane"},
+    {"am_sunny",             "晴朗",       "Sunny"},
+    {"am_clear",             "晴空万里",   "Clear"},
+    {"am_highpressure",      "高压晴天",   "High Pressure"},
+    {"am_mixed",             "多云",       "Partly Cloudy"},
+    {"am_fog",               "薄雾",       "Light Fog"},
+    {"am_veryfoggy",         "大雾",       "Heavy Fog"},
+    {"am_heavyrain",         "暴雨",       "Heavy Rain"},
+    {"am_thunder_storm",     "雷暴",       "Thunderstorm"},
+    {"am_thunder_lightning", "闪电风暴",   "Lightning Storm"},
+    {"am_tropical_storm",    "热带风暴",   "Tropical Storm"},
+    {"am_hurricane",         "飓风",       "Hurricane"},
+    {"am_highpressure_cool", "凉爽高压",   "Cool High Pressure"},
+    {"am_clear_cool",        "凉爽晴天",   "Cool Clear"},
+    {"am_scattered_clouds",  "零散云层",   "Scattered Clouds"},
+    {"am_clouds",            "多云天",     "Cloudy"},
+    {"am_mixed_heavy",       "浓云",       "Heavy Clouds"},
+    {"am_overcast_light",    "轻度阴天",   "Light Overcast"},
+    {"am_overcast_bright",   "明亮阴天",   "Bright Overcast"},
+    {"am_overcast",          "阴天",       "Overcast"},
+    {"am_haze",              "轻霾",       "Haze"},
+    {"am_haze_cool",         "凉爽薄霾",   "Cool Haze"},
+    {"am_veryhaze",          "重霾",       "Heavy Haze"},
+    {"am_misty",             "雾气",       "Misty"},
+    {"am_patchymist",        "局部薄雾",   "Patchy Mist"},
+    {"am_seafog",            "海雾",       "Sea Fog"},
+    {"am_drizzle",           "毛毛雨",     "Drizzle"},
+    {"am_shower",            "阵雨",       "Showers"},
+    {"am_heavyshowera",      "强阵雨",     "Heavy Showers"},
+    {"am_heavyshowerb",      "密集强阵雨", "Heavy Showers II"},
+    {"am_rain",              "中雨",       "Rain"},
+    {"am_convection",        "雷云积聚",   "Building Storm"},
+    {"am_thunder",           "雷鸣",       "Thunder"},
+    {"sandstorm",            "沙尘暴",     "Sandstorm"},
 };
 
 constexpr float   kMoveRates[]   = {1.0f, 1.4f, 1.8f, 2.3f, 3.0f};
 constexpr float   kVehPowers[]   = {1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
 constexpr float   kTimeScales[]  = {0.25f, 0.5f, 1.0f, 1.5f, 2.0f};
-constexpr int64_t kCashAmounts[] = {100, 500, 1000, 5000, 10000, 50000, 100000, 250000, 1000000};
+constexpr int64_t kCashAmounts[] = {100, 500, 1000, 5000, 10000, cash::kLimit};
 constexpr int     kCashAmountCount = static_cast<int>(sizeof(kCashAmounts) / sizeof(kCashAmounts[0]));
 
 struct SavedPos {
@@ -107,7 +129,7 @@ struct State {
     int   vehPowerIdx        = 0;
 
     bool  pauseClock     = false;
-    int   weatherIdx     = 0;
+    int   weatherIdx     = -1;
     int   timeScaleIdx   = 2;  // 1.0x
     bool  noTraffic      = false;
     bool  noPeds         = false;
@@ -124,12 +146,22 @@ struct State {
     SavedPos slots[3];
 } g_st;
 
-// Deferred safe teleport state
 struct TeleportTask {
-    bool      active = false;
-    Vector3   dest{};
+    bool active = false;
+    bool exact = false;
+    bool returning = false;
+    bool found = false;
+    Ped owner{};
+    Entity mover{};
+    Vector3 origin{};
+    Vector3 dest{};
+    Vector3 landing{};
     std::string label;
-    ULONGLONG deadline = 0;
+    ULONGLONG started = 0;
+    ULONGLONG stableSince = 0;
+    ULONGLONG groundSince = 0;
+    float groundZ = 0.f;
+    ULONGLONG watchUntil = 0;
 } g_tp;
 
 enum class Page {
@@ -175,11 +207,42 @@ int                g_outfitCatIdx = 0;
 spawn::Protagonist g_outfitChar   = spawn::Protagonist::Jason;
 int   g_sel          = 0;
 int   g_scroll     = 0;
-bool  g_wasNoclip         = false;
-bool  g_wasInvis          = false;
-bool  g_wasGod            = false;
-bool  g_wasPoliceNoWanted = false;
-int   g_clearWantedTicks  = 0;
+Entity g_noclipMover{};
+struct PlayerEffects {
+    Ped ped{};
+    bool god = false;
+    bool hidden = false;
+    bool noRagdoll = false;
+    bool belt = false;
+    bool infAmmo = false;
+    bool police = false;
+    bool everyone = false;
+    bool noWanted = false;
+    bool speed = false;
+    float boost = 0.0f;
+    float groundSpeed = 0.f;
+    ULONGLONG lastPush = 0;
+    struct Fall {
+        bool airborne = false;
+        float peak = 0.f;
+        float last = 0.f;
+        ULONGLONG landed = 0;
+    } fall;
+} g_player;
+struct VehicleEffects {
+    Vehicle vehicle{};
+    bool god = false;
+    int power = 0;
+} g_vehicle;
+struct WantedState {
+    int previousCap = -1;
+    ULONGLONG clearUntil = 0;
+    ULONGLONG watchUntil = 0;
+    bool retried = false;
+    bool sixStars = false;
+} g_wanted;
+Hash g_cycleWeather = 0;
+bool g_applyGravity = false;
 Ped   g_aimedPed{};
 Ped   g_lastAutoStrippedPed{};
 std::vector<spawn::NearbyPed> g_nearbyPeds;
@@ -198,15 +261,19 @@ std::wstring configPath() {
     return core::dataDir() + L"\\config.ini";
 }
 
-void saveConfig(bool showToast = false) {
+bool saveConfig(bool showToast = false) {
     std::ofstream f(configPath().c_str(), std::ios::out | std::ios::trunc);
-    if (!f) return;
+    if (!f) {
+        overlay::toast(L("无法写入配置文件", "Could not write settings"));
+        return false;
+    }
     f << "zh=" << (g_st.zh ? 1 : 0) << "\n";
     f << "godMode=" << (g_st.godMode ? 1 : 0) << "\n";
     f << "neverWanted=" << (g_st.neverWanted ? 1 : 0) << "\n";
     f << "policeIgnore=" << (g_st.policeIgnore ? 1 : 0) << "\n";
     f << "everyoneIgnore=" << (g_st.everyoneIgnore ? 1 : 0) << "\n";
     f << "noRagdoll=" << (g_st.noRagdoll ? 1 : 0) << "\n";
+    f << "autoGrantWardrobe=" << (g_st.autoGrantWardrobe ? 1 : 0) << "\n";
     f << "autoRefillCash=" << (g_st.autoRefillCash ? 1 : 0) << "\n";
     f << "cashAmountIdx=" << g_st.cashAmountIdx << "\n";
     f << "moveRateIdx=" << g_st.moveRateIdx << "\n";
@@ -222,13 +289,19 @@ void saveConfig(bool showToast = false) {
     f << "vehPowerIdx=" << g_st.vehPowerIdx << "\n";
     f << "noTraffic=" << (g_st.noTraffic ? 1 : 0) << "\n";
     f << "noPeds=" << (g_st.noPeds ? 1 : 0) << "\n";
+    f.precision(9);
     for (int i = 0; i < 3; ++i) {
         if (g_st.slots[i].valid) {
             f << "slot" << i << "=" << g_st.slots[i].x << " " << g_st.slots[i].y << " " << g_st.slots[i].z << "\n";
         }
     }
-    if (showToast) overlay::toast(L("配置已保存", "Configuration saved"));
+    f.close();
+    if (!f) overlay::toast(L("配置保存失败", "Could not save settings"));
+    else if (showToast) overlay::toast(L("配置已保存", "Configuration saved"));
+    return static_cast<bool>(f);
 }
+
+bool validPosition(Vector3 pos);
 
 void loadConfig() {
     std::ifstream f(configPath().c_str());
@@ -246,6 +319,7 @@ void loadConfig() {
         else if (k == "policeIgnore") g_st.policeIgnore = (v == "1");
         else if (k == "everyoneIgnore") g_st.everyoneIgnore = (v == "1");
         else if (k == "noRagdoll") g_st.noRagdoll = (v == "1");
+        else if (k == "autoGrantWardrobe") g_st.autoGrantWardrobe = (v == "1");
         else if (k == "autoRefillCash") g_st.autoRefillCash = (v == "1");
         else if (k == "cashAmountIdx") g_st.cashAmountIdx = std::clamp(std::atoi(v.c_str()), 0, kCashAmountCount - 1);
         else if (k == "moveRateIdx") g_st.moveRateIdx = std::clamp(std::atoi(v.c_str()), 0, 4);
@@ -265,7 +339,7 @@ void loadConfig() {
             int idx = k[4] - '0';
             if (idx >= 0 && idx < 3) {
                 float x = 0, y = 0, z = 0;
-                if (sscanf(v.c_str(), "%f %f %f", &x, &y, &z) == 3) {
+                if (sscanf(v.c_str(), "%f %f %f", &x, &y, &z) == 3 && validPosition({x, y, z})) {
                     g_st.slots[idx] = {true, x, y, z};
                 }
             }
@@ -280,57 +354,150 @@ Entity currentMover() {
     return v.valid() ? v : p;
 }
 
-void teleportRaw(Entity e, Vector3 pos) {
-    if (!e.valid()) return;
-    N::SET_ENTITY_COORDS(e, pos, FALSE, FALSE, FALSE, FALSE, -1.0f);
+bool validPosition(Vector3 pos) {
+    return std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z) &&
+           std::abs(pos.x) < 50000.0f && std::abs(pos.y) < 50000.0f && std::abs(pos.z) < 10000.0f;
 }
 
-bool probeGroundZ(Vector3 pos, float* outZ) {
-    static constexpr float kHeights[] = {100.f, 200.f, 350.f, 500.f, 700.f, 50.f, 20.f};
-    for (float h : kHeights) {
-        Vector3 probe{pos.x, pos.y, h, 0.0f};
-        float foundZ = 0.0f;
-        Vector3 normal{};
-        if (N::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(probe, reinterpret_cast<Any>(&foundZ), reinterpret_cast<Any>(&normal))) {
-            if (std::isfinite(foundZ) && foundZ > -50.0f) {
-                *outZ = foundZ;
-                return true;
-            }
+void teleportRaw(Entity e, Vector3 pos) {
+    if (e.valid() && validPosition(pos)) N::SET_ENTITY_COORDS(e, pos, FALSE, FALSE, FALSE, FALSE, -1.0f);
+}
+
+bool probeSurface(Vector3 pos, float& z) {
+    alignas(16) float height[4]{}, normal[4]{}, water[4]{};
+    pos.z = 1000.0f;
+    if (!N::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(pos, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal)) ||
+        !std::isfinite(height[0]) || height[0] <= -250.0f || height[0] >= pos.z) return false;
+    z = height[0];
+    for (float ref : {z + 3.f, std::max(z, 0.f) + 40.f}) {
+        pos.z = ref;
+        if (N::GET_WATER_HEIGHT_NO_WAVES(pos, water) && std::isfinite(water[0]) &&
+            water[0] > z + 0.3f && water[0] < z + 80.f && water[0] > -20.f && water[0] < 300.f) {
+            z = water[0];
+            return true;
         }
     }
-    return false;
+    if (z < 0.0f) z = 0.0f;
+    return true;
 }
 
-void startSafeTeleport(Vector3 dest, const std::string& label) {
-    g_tp.active   = true;
-    g_tp.dest     = dest;
-    g_tp.label    = label;
-    g_tp.deadline = GetTickCount64() + 6000;
-    float holdZ   = (dest.z > 5.0f) ? dest.z : 120.0f;
-    teleportRaw(currentMover(), Vector3{dest.x, dest.y, holdZ, 0.0f});
-    N::REQUEST_COLLISION_AT_COORD(Vector3{dest.x, dest.y, holdZ, 0.0f});
+void releaseNoclip();
+
+bool teleportBusy() {
+    if (g_tp.active) overlay::toast(L("正在传送，请稍候", "Teleport in progress"));
+    return g_tp.active;
+}
+
+void startSafeTeleport(Vector3 dest, const std::string& label, bool exact = false) {
+    if (teleportBusy()) return;
+    const Ped owner = N::PLAYER_PED_ID();
+    const Entity mover = currentMover();
+    if (!owner.valid() || !mover.valid() || !N::DOES_ENTITY_EXIST(mover) || N::IS_ENTITY_DEAD(mover) ||
+        N::IS_PLAYER_SWITCH_IN_PROGRESS() || !validPosition(dest)) {
+        overlay::toast(L("当前无法传送", "Teleport unavailable"));
+        return;
+    }
+    const Vector3 origin = N::GET_ENTITY_COORDS(mover, FALSE);
+    if (!validPosition(origin)) return;
+    releaseNoclip();
+    g_tp = {};
+    g_tp.active = true;
+    g_tp.exact = exact;
+    g_tp.owner = owner;
+    g_tp.mover = mover;
+    g_tp.origin = origin;
+    g_tp.dest = dest;
+    g_tp.label = label;
+    g_tp.started = GetTickCount64();
+    N::FREEZE_ENTITY_POSITION(mover, TRUE);
+    N::SET_ENTITY_VELOCITY(mover, {});
     overlay::toast(std::string(L("正在传送: ", "Teleporting: ")) + label);
 }
 
+void returnFromTeleport(ULONGLONG now) {
+    g_tp.active = true;
+    g_tp.returning = true;
+    g_tp.watchUntil = 0;
+    g_tp.started = now;
+    g_tp.dest = g_tp.origin;
+    g_tp.exact = true;
+    g_tp.found = false;
+    g_tp.stableSince = g_tp.groundSince = 0;
+    N::FREEZE_ENTITY_POSITION(g_tp.mover, TRUE);
+    N::REQUEST_COLLISION_AT_COORD(g_tp.origin);
+    teleportRaw(g_tp.mover, g_tp.origin);
+    overlay::toast(L("落点未就绪，正在返回原位", "Landing unavailable. Returning to start…"));
+}
+
 void tickTeleport() {
-    if (!g_tp.active) return;
-    Entity e = currentMover();
-    if (!e.valid()) { g_tp.active = false; return; }
-    float holdZ = (g_tp.dest.z > 5.0f) ? g_tp.dest.z : 120.0f;
-    N::REQUEST_COLLISION_AT_COORD(Vector3{g_tp.dest.x, g_tp.dest.y, holdZ, 0.0f});
-    float gz = 0.0f;
-    if (N::HAS_COLLISION_LOADED_AROUND_ENTITY(e) && probeGroundZ(g_tp.dest, &gz)) {
-        teleportRaw(e, Vector3{g_tp.dest.x, g_tp.dest.y, gz + 1.0f, 0.0f});
-        g_tp.active = false;
-        overlay::toast(std::string(L("已到达: ", "Arrived: ")) + g_tp.label);
+    if (!g_tp.active && !g_tp.watchUntil) return;
+    const auto now = GetTickCount64();
+    const Entity e = g_tp.mover;
+    const bool exists = N::DOES_ENTITY_EXIST(e) != 0;
+    if (!exists || g_tp.owner != N::PLAYER_PED_ID() || e != currentMover() ||
+        N::IS_PLAYER_SWITCH_IN_PROGRESS() || N::IS_ENTITY_DEAD(e)) {
+        if (g_tp.active && exists) {
+            N::REQUEST_COLLISION_AT_COORD(g_tp.origin);
+            teleportRaw(e, g_tp.origin);
+            N::FREEZE_ENTITY_POSITION(e, FALSE);
+        }
+        if (g_tp.active) overlay::toast(L("传送已中止", "Teleport cancelled"));
+        g_tp = {};
         return;
     }
-    if (GetTickCount64() >= g_tp.deadline) {
-        if (g_tp.dest.z > 1.0f) {
-            teleportRaw(e, Vector3{g_tp.dest.x, g_tp.dest.y, g_tp.dest.z + 1.0f, 0.0f});
+
+    if (g_tp.watchUntil) {
+        const Vector3 cur = N::GET_ENTITY_COORDS(e, FALSE);
+        const Vector3 at = g_tp.landing;
+        if (now >= g_tp.watchUntil || g_st.noclip || std::hypot(cur.x - at.x, cur.y - at.y) > 6.0f) {
+            g_tp = {};
+        } else if (cur.z < at.z - 5.0f) {
+            returnFromTeleport(now);
         }
-        g_tp.active = false;
-        overlay::toast(std::string(L("传送完成: ", "Teleported: ")) + g_tp.label);
+        return;
+    }
+
+    const auto elapsed = now - g_tp.started;
+    Vector3 at = g_tp.dest;
+    if (!g_tp.exact) {
+        constexpr float heights[] = {40, 140, 8, 280, 450, 650, 850};
+        at.z = heights[(elapsed / 750) % std::size(heights)];
+    }
+    float z = 0.f;
+    const bool surface = probeSurface(at, z);
+    if (!surface) {
+        g_tp.groundSince = 0;
+    } else if (!g_tp.groundSince || std::abs(g_tp.groundZ - z) > 0.25f) {
+        g_tp.groundSince = now;
+        g_tp.groundZ = z;
+    }
+    const bool candidate = g_tp.exact || surface;
+    if (surface && !g_tp.exact) at.z = z + (e == g_tp.owner ? 1.0f : 1.35f);
+    if (!candidate || !g_tp.found || std::abs(at.z - g_tp.landing.z) > 0.25f) {
+        g_tp.stableSince = now;
+    }
+    g_tp.found = candidate;
+    g_tp.landing = at;
+    N::REQUEST_COLLISION_AT_COORD(at);
+    teleportRaw(e, at);
+    // Some locations return stable terrain before the collision flag updates.
+    const bool stableGround = g_tp.groundSince && now - g_tp.groundSince >= 600;
+    const bool loaded = candidate && now - g_tp.stableSince >= 250 &&
+                        (N::HAS_COLLISION_LOADED_AROUND_ENTITY(e) || stableGround);
+    if (!loaded) {
+        if (elapsed < (g_tp.returning ? 3000ull : 10000ull)) return;
+        if (!g_tp.returning) return returnFromTeleport(now);
+    }
+    N::SET_ENTITY_VELOCITY(e, {});
+    N::FREEZE_ENTITY_POSITION(e, FALSE);
+    g_tp.active = false;
+    if (g_tp.returning) {
+        overlay::toast(loaded ? L("传送失败，已返回原位", "Teleport failed. Returned to start.")
+                              : L("已返回原坐标，地面加载未确认", "Returned to start. Ground unconfirmed."));
+        g_tp = {};
+    } else {
+        g_tp.watchUntil = now + 2500;
+        overlay::toast(std::string(L("已到达: ", "Arrived: ")) + g_tp.label);
     }
 }
 
@@ -353,68 +520,28 @@ std::string formatCash(int64_t amount) {
     return out;
 }
 
-void doAddStoryCash() {
-    int64_t before = cash::getCash();
-    std::string err = cash::addStoryCash();
-    if (!err.empty()) {
-        overlay::toast(std::string(L("现金修改失败: ", "Cash failed: ")) + err);
+void adjustCash(int64_t delta) {
+    std::string error = cash::request(delta, g_st.zh);
+    if (!error.empty()) {
+        overlay::toast(error);
         return;
     }
-    int64_t after = cash::getCash();
-    if (before >= 0 && after >= 0) {
-        overlay::toast(std::string(L("现金已补满: ", "Cash refilled: ")) +
-                       formatCash(before) + " -> " + formatCash(after));
+    g_lastAutoCashMs = GetTickCount64() + 10000;
+    overlay::toast(L("正在确认钱包余额…", "Checking wallet balance…"));
+}
+
+void checkCash() {
+    const auto result = cash::tick();
+    if (!result.finished) return;
+    g_menuDirty = true;
+    if (result.automatic) return;
+    if (result.actual < 0) {
+        overlay::toast(L("钱包已切换或暂不可用，未确认余额", "Wallet changed or unavailable. Balance unconfirmed."));
+    } else if (result.actual != result.expected) {
+        overlay::toast(std::string(L("现金调整未确认，当前余额 ", "Cash unconfirmed. Balance ")) + formatCash(result.actual));
     } else {
-        overlay::toast(L("已触发故事模式现金秘籍 (+$250,000 / 满上限)", "Story cash cheat triggered"));
+        overlay::toast(std::string(L("随身现金 ", "Cash ")) + formatCash(result.before) + " → " + formatCash(result.actual));
     }
-    g_menuDirty = true;
-}
-
-void doAddCustomCash() {
-    int64_t amt = kCashAmounts[std::clamp(g_st.cashAmountIdx, 0, kCashAmountCount - 1)];
-    std::string err = cash::addCash(amt);
-    if (!err.empty()) {
-        overlay::toast(std::string(L("增加现金失败: ", "Add cash failed: ")) + err);
-        return;
-    }
-    overlay::toast(std::string(L("现金已增加: +", "Cash added: +")) + formatCash(amt));
-    g_menuDirty = true;
-}
-
-void doRemoveCustomCash() {
-    int64_t cur = cash::getCash();
-    if (cur == 0) {
-        overlay::toast(L("当前随身现金已为 $0", "Cash is already $0"));
-        return;
-    }
-    int64_t amt = kCashAmounts[std::clamp(g_st.cashAmountIdx, 0, kCashAmountCount - 1)];
-    int64_t actual = (cur > 0 && amt > cur) ? cur : amt;
-    std::string err = cash::removeCash(actual);
-    if (!err.empty()) {
-        overlay::toast(std::string(L("减少现金失败: ", "Remove cash failed: ")) + err);
-        return;
-    }
-    overlay::toast(std::string(L("现金已减少: -", "Cash removed: -")) + formatCash(actual));
-    g_menuDirty = true;
-}
-
-void doClearCash() {
-    int64_t cur = cash::getCash();
-    if (cur == 0) {
-        overlay::toast(L("当前随身现金已为 $0", "Cash is already $0"));
-        return;
-    }
-    if (cur < 0) {
-        overlay::toast(L("未读取到当前现金", "Unable to read current cash"));
-        return;
-    }
-    std::string err = cash::removeCash(cur);
-    if (!err.empty()) {
-        overlay::toast(std::string(L("清空现金失败: ", "Clear cash failed: ")) + err);
-        return;
-    }
-    overlay::toast(std::string(L("已清空随身现金 (-", "Cleared carried cash (-")) + formatCash(cur) + ")");
-    g_menuDirty = true;
 }
 
 void healPlayer() {
@@ -458,61 +585,242 @@ void boostVehicle() {
     overlay::toast(L("氮气推进!", "Nitro Boost!"));
 }
 
-void clearWantedNow() {
-    Ped p = N::PLAYER_PED_ID();
-    N::SET_MAX_WANTED_LEVEL(0);
-    if (p.valid()) {
-        N::VI_RAISE_PLAYER_WANTED_LEVEL(p, 0);
-        N::CLEAR_PLAYER_WANTED_LEVEL(p);
+void releaseWantedCap() {
+    if (g_wanted.previousCap >= 0) {
+        N::SET_MAX_WANTED_LEVEL(g_wanted.previousCap);
+        g_wanted.previousCap = -1;
     }
-    g_clearWantedTicks = 20;
+    g_wanted.sixStars = false;
+}
+
+void rememberWantedCap() {
+    if (g_wanted.previousCap >= 0) return;
+    int limit = N::GET_MAX_WANTED_LEVEL();
+    g_wanted.previousCap = (limit >= 1 && limit <= 5) ? limit : 5;
+}
+
+void setWantedSuppressed(Ped p, bool active) {
+    if (active) {
+        rememberWantedCap();
+        g_wanted.sixStars = false;
+        N::SET_MAX_WANTED_LEVEL(0);
+        N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
+        N::CLEAR_PLAYER_WANTED_LEVEL(p);
+    } else if (g_player.noWanted) {
+        N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
+        releaseWantedCap();
+    }
+    g_player.noWanted = active;
+}
+
+void clearWantedNow() {
+    const Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return;
+    g_wanted.clearUntil = GetTickCount64() + 1000;
+    g_wanted.watchUntil = 0;
+    g_wanted.retried = false;
+    setWantedSuppressed(p, true);
+    overlay::toast(L("正在清除通缉…", "Clearing wanted level…"));
+}
+
+void changeWanted(int dir) {
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid()) return;
+    int level = std::clamp(N::GET_PLAYER_WANTED_LEVEL(p) + dir, 0, 6);
+    if (level == 0) return clearWantedNow();
+    if (g_st.policeCarNoWanted && spawn::isInSpawnedPoliceCar()) {
+        overlay::toast(L("当前警车已启用免通缉", "Wanted levels disabled in this police car"));
+        return;
+    }
+    if (level == 6 && !core::nativeExists(0xEA51341D15921F32ull)) {
+        overlay::toast(L("当前版本不支持六星通缉", "Six stars unavailable"));
+        return;
+    }
+    if (g_st.neverWanted) {
+        g_st.neverWanted = false;
+        saveConfig();
+    }
+    g_wanted.clearUntil = g_wanted.watchUntil = 0;
+    setWantedSuppressed(p, false);
+    // The raise native cannot lower an existing level.
+    N::CLEAR_PLAYER_WANTED_LEVEL(p);
+    if (level == 6) {
+        rememberWantedCap();
+        N::SET_MAX_WANTED_LEVEL(6);
+        N::SET_MAX_WANTED_SCORE(20000);
+        g_wanted.sixStars = true;
+    } else if (g_wanted.sixStars) {
+        releaseWantedCap();
+    }
+    N::VI_RAISE_PLAYER_WANTED_LEVEL(p, level);
+}
+
+void tickWanted(Ped p, bool policeCar) {
+    const auto now = GetTickCount64();
+    if (g_wanted.clearUntil && now >= g_wanted.clearUntil) {
+        g_wanted.clearUntil = 0;
+        g_wanted.watchUntil = now + 1500;
+    }
+    const bool suppress = g_st.neverWanted || policeCar || g_wanted.clearUntil != 0;
+    setWantedSuppressed(p, suppress);
+    if (g_wanted.watchUntil) {
+        int stars = N::GET_PLAYER_WANTED_LEVEL(p);
+        if (stars > 0 && !suppress && !g_wanted.retried) {
+            g_wanted.retried = true;
+            g_wanted.clearUntil = now + 1000;
+            g_wanted.watchUntil = 0;
+            setWantedSuppressed(p, true);
+        } else if (now >= g_wanted.watchUntil) {
+            g_wanted.watchUntil = 0;
+            overlay::toast(stars == 0 ? L("通缉已清除", "Wanted level cleared")
+                                      : L("未能清除通缉", "Wanted level still active"));
+        }
+    }
+    if (g_wanted.sixStars && N::GET_PLAYER_WANTED_LEVEL(p) == 0) releaseWantedCap();
 }
 
 void applyWeather(int idx) {
-    int count = static_cast<int>(sizeof(kWeathers) / sizeof(kWeathers[0]));
-    if (idx < 0) idx = count - 1;
-    if (idx >= count) idx = 0;
+    const int count = static_cast<int>(std::size(kWeathers));
+    idx = (idx + count) % count;
+    const Hash before = N::GET_NEXT_WEATHER_TYPE_HASH_NAME();
+    const Hash requested = joaat(kWeathers[idx].id);
+    N::SET_WEATHER_TYPE(requested, TRUE);
+    const Hash next = N::GET_NEXT_WEATHER_TYPE_HASH_NAME();
+    if (!next || (next != requested && next == before && N::GET_PREV_WEATHER_TYPE_HASH_NAME() == before)) {
+        overlay::toast(L("游戏未确认天气切换", "Weather change unconfirmed"));
+        return;
+    }
+    if (g_st.weatherIdx < 0) g_cycleWeather = before;
     g_st.weatherIdx = idx;
-    N::SET_WEATHER_TYPE(joaat(kWeathers[idx].id), TRUE, FALSE, TRUE, 0.0f, FALSE, FALSE);
     overlay::toast(std::string(L("天气已切换: ", "Weather: ")) + L(kWeathers[idx].zh, kWeathers[idx].en));
 }
 
-void tickNoclip() {
-    Entity e = currentMover();
-    if (!e.valid()) return;
-    N::FREEZE_ENTITY_POSITION(e, TRUE);
-    N::SET_ENTITY_COLLISION(e, FALSE, FALSE, FALSE);
-    Vector3 pos = N::GET_ENTITY_COORDS(e, FALSE);
+Hash forcedWeather() {
+    alignas(16) Hash persistent[4]{}, other[4]{};
+    N::GET_FORCED_WEATHER(persistent, other);
+    return persistent[0];
+}
+
+void restoreWeather() {
+    N::CLEAR_OVERRIDE_WEATHER();
+    N::CLEAR_WEATHER_TYPE_PERSIST();
+    const Hash next = N::GET_NEXT_WEATHER_TYPE_HASH_NAME();
+    for (Hash type : {g_cycleWeather, next}) {
+        if (!forcedWeather()) break;
+        if (type) N::SET_WEATHER_TYPE(type, FALSE);
+    }
+    if (forcedWeather()) {
+        N::SET_RANDOM_WEATHER_TYPE(FALSE, FALSE);
+        const Hash type = N::GET_NEXT_WEATHER_TYPE_HASH_NAME();
+        if (type) N::SET_WEATHER_TYPE(type, FALSE);
+    }
+    if (forcedWeather()) {
+        overlay::toast(L("游戏仍在强制指定天气", "Weather override still active"));
+        return;
+    }
+    g_cycleWeather = 0;
+    g_st.weatherIdx = -1;
+    overlay::toast(L("已恢复动态天气", "Dynamic weather restored"));
+}
+
+void releaseNoclip() {
+    if (g_noclipMover.valid() && N::DOES_ENTITY_EXIST(g_noclipMover)) {
+        N::SET_ENTITY_COLLISION(g_noclipMover, TRUE, TRUE, FALSE);
+        N::FREEZE_ENTITY_POSITION(g_noclipMover, FALSE);
+        N::SET_ENTITY_VELOCITY(g_noclipMover, {});
+    }
+    g_noclipMover = {};
+}
+
+void tickNoclip(Entity mover) {
+    if (mover != g_noclipMover || !g_st.noclip) {
+        if (g_noclipMover.valid()) releaseNoclip();
+    }
+    if (!mover.valid() || !g_st.noclip || g_tp.active) return;
+    g_noclipMover = mover;
+    N::FREEZE_ENTITY_POSITION(mover, TRUE);
+    N::SET_ENTITY_COLLISION(mover, FALSE, FALSE, FALSE);
+    const float fwd = float(core::keyDown('W')) - float(core::keyDown('S'));
+    const float right = float(core::keyDown('D')) - float(core::keyDown('A'));
+    const float up = float(core::keyDown(VK_SPACE)) - float(core::keyDown(VK_CONTROL));
+    if (fwd == 0 && right == 0 && up == 0) return;
+
+    Vector3 pos = N::GET_ENTITY_COORDS(mover, FALSE);
     Vector3 cam = N::GET_GAMEPLAY_CAM_COORD();
-    float dx = pos.x - cam.x;
-    float dy = pos.y - cam.y;
-    float dz = pos.z - cam.z;
-    float len = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (len < 0.01f) return;
-    dx /= len; dy /= len; dz /= len;
+    float dx = pos.x - cam.x, dy = pos.y - cam.y, dz = pos.z + 0.4f - cam.z;
+    const float horizontal = std::hypot(dx, dy);
+    const float len = std::hypot(horizontal, dz);
+    Vector3 forward{}, side{};
+    if (horizontal > 0.15f && len > 0.75f) {
+        forward = {dx / len, dy / len, dz / len};
+        side = {dy / horizontal, -dx / horizontal, 0.0f};
+    } else {
+        const auto rot = N::GET_GAMEPLAY_CAM_ROT(2);
+        const float pitch = rot.x * 0.01745329252f, yaw = rot.z * 0.01745329252f;
+        side = {std::cos(yaw), std::sin(yaw), 0.0f};
+        forward = {-side.y * std::cos(pitch), side.x * std::cos(pitch), std::sin(pitch)};
+    }
+    Vector3 dir{forward.x * fwd + side.x * right, forward.y * fwd + side.y * right, forward.z * fwd + up};
+    const float dt = N::GET_FRAME_TIME();
+    if (!std::isfinite(dt) || dt <= 0.0f) return;
+    const float step = (core::keyDown(VK_SHIFT) ? 75.0f : 22.0f) * std::min(dt, 0.08f)
+                       / std::max(1.0f, std::hypot(dir.x, dir.y, dir.z));
+    teleportRaw(mover, {pos.x + dir.x * step, pos.y + dir.y * step, pos.z + dir.z * step});
+}
 
-    // Right vector (cross product of forward and up(0,0,1))
-    float rx = dy;
-    float ry = -dx;
-    float rlen = std::sqrt(rx * rx + ry * ry);
-    if (rlen > 0.001f) { rx /= rlen; ry /= rlen; }
-
-    float dt = N::GET_FRAME_TIME();
-    if (dt <= 0.0f || dt > 0.2f) dt = 0.016f;
-    float speed = (core::keyDown(VK_SHIFT) ? 75.0f : 22.0f) * dt;
-
-    float fwd   = (core::keyDown('W') ? 1.0f : 0.0f) - (core::keyDown('S') ? 1.0f : 0.0f);
-    float right = (core::keyDown('D') ? 1.0f : 0.0f) - (core::keyDown('A') ? 1.0f : 0.0f);
-    float up    = (core::keyDown(VK_SPACE) ? 1.0f : 0.0f) - (core::keyDown(VK_CONTROL) ? 1.0f : 0.0f);
-    if (fwd == 0.0f && right == 0.0f && up == 0.0f) return;
-
-    Vector3 next{
-        pos.x + (dx * fwd + rx * right) * speed,
-        pos.y + (dy * fwd + ry * right) * speed,
-        pos.z + (dz * fwd + up) * speed,
-        0.0f
-    };
-    teleportRaw(e, next);
+void tickMoveRate(Ped p, bool enabled) {
+    if (!enabled) {
+        if (g_player.speed) N::SET_PED_MOVE_RATE_OVERRIDE(p, 1.0f);
+        g_player.boost = 0.0f;
+        g_player.speed = false;
+        g_player.lastPush = 0;
+        return;
+    }
+    g_player.speed = true;
+    // The animation override ignores rates above 1.15. Boost only grounded movement.
+    const float rate = kMoveRates[g_st.moveRateIdx];
+    N::SET_PED_MOVE_RATE_OVERRIDE(p, std::min(1.15f, rate));
+    const auto now = GetTickCount64();
+    const Vector3 vel = N::GET_ENTITY_SPEED_VECTOR(p, FALSE);
+    const float speed = std::hypot(vel.x, vel.y);
+    const bool airborne = N::IS_ENTITY_IN_AIR(p) || N::IS_PED_JUMPING(p) || N::IS_PED_FALLING(p);
+    if (!std::isfinite(speed) || !N::IS_PED_ON_FOOT(p) || N::IS_PED_RAGDOLL(p) ||
+        N::IS_PED_SWIMMING(p) || N::IS_PED_DIVING(p) || N::IS_PED_GETTING_UP(p) ||
+        N::IS_PED_CLIMBING(p) || N::IS_PED_VAULTING(p) || N::IS_PED_IN_PARACHUTE_FREE_FALL(p)) {
+        g_player.boost = 0.f;
+        g_player.lastPush = 0;
+        return;
+    }
+    if (airborne) {
+        // Ground motion resets each frame. In the air a late push would accumulate.
+        if (g_player.lastPush && now - g_player.lastPush < 600 && speed > g_player.groundSpeed + 0.5f &&
+            std::isfinite(vel.z)) {
+            const float ratio = g_player.groundSpeed / speed;
+            N::SET_ENTITY_VELOCITY(p, {vel.x * ratio, vel.y * ratio, vel.z});
+        }
+        g_player.boost = 0.f;
+        return;
+    }
+    const float base = N::IS_PED_SPRINTING(p) ? 7.0f : N::IS_PED_RUNNING(p) ? 4.5f :
+                       N::IS_PED_WALKING(p) ? 1.6f : 0.0f;
+    const float dt = N::GET_FRAME_TIME();
+    g_player.lastPush = 0;
+    if (!std::isfinite(dt) || dt <= 0.0f || base == 0 || speed < base * 0.5f) {
+        g_player.boost = 0.0f;
+        return;
+    }
+    const float target = base * rate;
+    const float force = std::clamp((target - base) / 0.8f + (target - speed) * 0.5f, 0.0f, 24.0f);
+    g_player.boost += (force - g_player.boost) * std::min(1.0f, dt * 9.0f);
+    if (speed > target * 1.25f) return;
+    const auto forward = N::GET_ENTITY_FORWARD_VECTOR(p);
+    const float len = std::hypot(forward.x, forward.y);
+    if (!std::isfinite(len) || len < 0.1f) return;
+    const float scale = g_player.boost / (speed * len);
+    N::APPLY_LOCAL_FORCE(p, {(vel.x * forward.y - vel.y * forward.x) * scale,
+                             (vel.x * forward.x + vel.y * forward.y) * scale, 0.f});
+    g_player.groundSpeed = std::min(speed, target);
+    g_player.lastPush = now;
 }
 
 Ped resolveAimedPed() {
@@ -534,84 +842,130 @@ Ped resolveAimedPed() {
     return g_aimedPed;
 }
 
+void setVehicleProtection(Vehicle v, bool on) {
+    N::SET_ENTITY_INVINCIBLE(v, on);
+    N::SET_VEHICLE_TYRES_CAN_BURST(v, !on);
+    N::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, !on);
+    N::SET_VEHICLE_CAN_BREAK(v, !on);
+    N::SET_VEHICLE_ENGINE_CAN_DEGRADE(v, !on);
+    N::SET_DISABLE_VEHICLE_ENGINE_FIRES(v, on);
+}
+
+void tickVehicleEffects(Vehicle v) {
+    const bool changed = v != g_vehicle.vehicle;
+    if (changed && g_vehicle.vehicle.valid() && N::DOES_ENTITY_EXIST(g_vehicle.vehicle)) {
+        if (g_vehicle.god) setVehicleProtection(g_vehicle.vehicle, false);
+        if (g_vehicle.power) N::SET_VEHICLE_CHEAT_POWER_INCREASE(g_vehicle.vehicle, 0.0f);
+    }
+    if (changed) g_vehicle = {v};
+    if (!v.valid()) return;
+    if (g_st.vehGod || g_vehicle.god) setVehicleProtection(v, g_st.vehGod);
+    g_vehicle.god = g_st.vehGod;
+    if (g_vehicle.power != g_st.vehPowerIdx) {
+        g_vehicle.power = g_st.vehPowerIdx;
+        N::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kVehPowers[g_vehicle.power] - 1.0f);
+    }
+}
+
+void recoverLanding(Ped p) {
+    auto& fall = g_player.fall;
+    if (g_tp.active || g_tp.watchUntil || g_st.noclip || !N::IS_PED_ON_FOOT(p) ||
+        N::IS_ENTITY_DEAD(p) || N::IS_PLAYER_SWITCH_IN_PROGRESS() || N::IS_ENTITY_IN_WATER(p) ||
+        N::IS_PED_SWIMMING(p) || N::IS_PED_DIVING(p) || N::IS_PED_CLIMBING(p) ||
+        N::IS_PED_VAULTING(p) || N::IS_PED_IN_PARACHUTE_FREE_FALL(p)) {
+        fall = {};
+        return;
+    }
+    const bool airborne = N::IS_ENTITY_IN_AIR(p);
+    if (!airborne && !fall.airborne && !fall.landed) return;
+    const float z = N::GET_ENTITY_COORDS(p, FALSE).z;
+    if (!std::isfinite(z) || ((fall.airborne || fall.landed) && std::abs(fall.last - z) > 15.f)) {
+        fall = {};
+        return;
+    }
+    fall.last = z;
+    if (airborne) {
+        fall.peak = fall.airborne ? std::max(fall.peak, z) : z;
+        fall.airborne = true;
+        fall.landed = 0;
+        return;
+    }
+    const auto now = GetTickCount64();
+    if (fall.airborne) {
+        fall.airborne = false;
+        if (fall.peak - z >= 3.5f) fall.landed = now;
+    }
+    if (fall.landed && now - fall.landed >= 150) {
+        // With ragdoll blocked, a high fall may leave its animation running on the ground.
+        if (N::GET_ENTITY_SPEED(p) < 0.5f && !N::IS_PED_GETTING_UP(p)) {
+            N::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+            N::SET_ENTITY_VELOCITY(p, {});
+        }
+        fall = {};
+    }
+}
+
+void applyPlayerEffects(Ped p, bool active, bool riding, bool policeCar) {
+    auto apply = [](bool& previous, bool on, auto set) {
+        if (on || previous) set(on);
+        previous = on;
+    };
+    apply(g_player.god, active && g_st.godMode, [p](bool on) { N::SET_ENTITY_INVINCIBLE(p, on); });
+    apply(g_player.hidden, active && g_st.invisible, [p](bool on) { N::SET_ENTITY_VISIBLE(p, !on); });
+    apply(g_player.noRagdoll, active && g_st.noRagdoll, [p](bool on) {
+        N::SET_PED_CAN_RAGDOLL(p, !on);
+        N::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, !on);
+        constexpr int flags = 0x3FFFF & ~(1 << 12);
+        if (on) {
+            N::SET_RAGDOLL_BLOCKING_FLAGS(p, flags);
+            recoverLanding(p);
+        } else {
+            N::CLEAR_RAGDOLL_BLOCKING_FLAGS(p, flags);
+            g_player.fall = {};
+        }
+    });
+    apply(g_player.belt, active && riding && g_st.seatbelt, [p](bool on) {
+        N::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(p, on ? 1 : 0);
+    });
+    apply(g_player.infAmmo, active && g_st.infAmmo, [p](bool on) { N::SET_PED_INFINITE_AMMO_CLIP(p, on); });
+    apply(g_player.police, active && (g_st.policeIgnore || policeCar), [p](bool on) {
+        N::SET_POLICE_IGNORE_PLAYER(p, on);
+    });
+    apply(g_player.everyone, active && g_st.everyoneIgnore, [p](bool on) {
+        N::SET_EVERYONE_IGNORE_PLAYER(p, on);
+    });
+    if (g_player.everyone && !g_st.pedsFlee) {
+        N::BLOCK_AMBIENT_REACTIONS_THIS_FRAME();
+        N::SUPPRESS_SHOCKING_EVENTS_THIS_FRAME();
+    }
+    tickMoveRate(p, active && !riding && !g_st.noclip && !g_tp.active && g_st.moveRateIdx > 0);
+}
+
 void tickContinuousFeatures() {
-    Ped p = N::PLAYER_PED_ID();
+    const Ped p = N::PLAYER_PED_ID();
+    if (p != g_player.ped) {
+        Ped old = g_player.ped;
+        if (old.valid() && N::DOES_ENTITY_EXIST(old)) {
+            applyPlayerEffects(old, false, false, false);
+            if (g_player.noWanted) N::SET_DISABLE_PLAYER_WANTED_LEVEL(old, FALSE);
+        }
+        releaseWantedCap();
+        g_wanted = {};
+        g_player = {p};
+    }
+    Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Vehicle{};
+    tickVehicleEffects(v);
+    tickTeleport();
+    tickNoclip(v.valid() ? v : p);
     if (!p.valid()) return;
-
-    if (g_st.godMode) {
-        N::SET_ENTITY_INVINCIBLE(p, TRUE);
-        g_wasGod = true;
-    } else if (g_wasGod) {
-        N::SET_ENTITY_INVINCIBLE(p, FALSE);
-        g_wasGod = false;
+    if (g_applyGravity) {
+        N::SET_GRAVITY_LEVEL(g_st.gravityLevel);
+        g_applyGravity = false;
     }
-
-    if (g_clearWantedTicks > 0) {
-        N::SET_MAX_WANTED_LEVEL(0);
-        N::VI_RAISE_PLAYER_WANTED_LEVEL(p, 0);
-        N::CLEAR_PLAYER_WANTED_LEVEL(p);
-        --g_clearWantedTicks;
-        if (g_clearWantedTicks == 0 && !g_st.neverWanted) {
-            N::SET_MAX_WANTED_LEVEL(6);
-        }
-    }
-
-    if (g_st.neverWanted) {
-        N::SET_MAX_WANTED_LEVEL(0);
-        if (N::GET_PLAYER_WANTED_LEVEL(p) > 0) {
-            N::VI_RAISE_PLAYER_WANTED_LEVEL(p, 0);
-            N::CLEAR_PLAYER_WANTED_LEVEL(p);
-        }
-    }
-
-    if (g_st.policeCarNoWanted && spawn::isInSpawnedPoliceCar()) {
-        N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
-        N::SET_POLICE_IGNORE_PLAYER(p, TRUE);
-        if (N::GET_PLAYER_WANTED_LEVEL(p) > 0) {
-            N::VI_RAISE_PLAYER_WANTED_LEVEL(p, 0);
-            N::CLEAR_PLAYER_WANTED_LEVEL(p);
-        }
-        g_wasPoliceNoWanted = true;
-    } else if (g_wasPoliceNoWanted) {
-        if (!g_st.neverWanted) N::SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
-        if (!g_st.policeIgnore) N::SET_POLICE_IGNORE_PLAYER(p, FALSE);
-        g_wasPoliceNoWanted = false;
-    }
-
-    if (g_st.policeIgnore)   N::SET_POLICE_IGNORE_PLAYER(p, TRUE);
-    if (g_st.everyoneIgnore) N::SET_EVERYONE_IGNORE_PLAYER(p, TRUE);
-
-    if (g_st.invisible) {
-        N::SET_ENTITY_VISIBLE(p, FALSE);
-        g_wasInvis = true;
-    } else if (g_wasInvis) {
-        N::SET_ENTITY_VISIBLE(p, TRUE);
-        g_wasInvis = false;
-    }
-
-    if (g_st.noRagdoll) {
-        N::SET_PED_CAN_RAGDOLL(p, FALSE);
-    }
-
-    if (g_st.moveRateIdx > 0) {
-        N::SET_PED_MOVE_RATE_OVERRIDE(p, kMoveRates[g_st.moveRateIdx]);
-    }
-
-    if (g_st.noclip) {
-        tickNoclip();
-        g_wasNoclip = true;
-    } else if (g_wasNoclip) {
-        Entity e = currentMover();
-        if (e.valid()) {
-            N::FREEZE_ENTITY_POSITION(e, FALSE);
-            N::SET_ENTITY_COLLISION(e, TRUE, TRUE, FALSE);
-        }
-        g_wasNoclip = false;
-    }
-
-    if (g_st.infAmmo) {
-        N::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);
-    }
+    if (g_st.timeScaleIdx != 2) N::SET_TIME_SCALE(kTimeScales[g_st.timeScaleIdx]);
+    const bool policeCar = v.valid() && g_st.policeCarNoWanted && spawn::isInSpawnedPoliceCar();
+    tickWanted(p, policeCar);
+    applyPlayerEffects(p, true, v.valid(), policeCar);
 
     if (g_st.explosiveAmmo && N::IS_PED_SHOOTING(p)) {
         Entity target{};
@@ -636,24 +990,6 @@ void tickContinuousFeatures() {
         }
     }
 
-    if (g_st.seatbelt) {
-        N::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(p, 1);
-    }
-
-    Vehicle v = N::GET_VEHICLE_PED_IS_USING(p, FALSE);
-    if (v.valid()) {
-        if (g_st.vehGod) {
-            N::SET_ENTITY_INVINCIBLE(v, TRUE);
-            N::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
-            N::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, FALSE);
-            N::SET_VEHICLE_ENGINE_CAN_DEGRADE(v, FALSE);
-            N::SET_DISABLE_VEHICLE_ENGINE_FIRES(v, TRUE);
-        }
-        if (g_st.vehPowerIdx > 0) {
-            N::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kVehPowers[g_st.vehPowerIdx]);
-        }
-    }
-
     if (g_st.noTraffic) {
         N::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0f);
         N::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0f);
@@ -664,20 +1000,18 @@ void tickContinuousFeatures() {
         N::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.0f);
     }
 
-    if (g_st.autoRefillCash && cash::isAvailable()) {
+    if (g_st.autoRefillCash && cash::canRefill()) {
         ULONGLONG now = GetTickCount64();
         if (now >= g_lastAutoCashMs) {
             int64_t cur = cash::getCash();
             if (cur >= 0 && cur < 15000) {
-                std::string err = cash::addStoryCash();
+                std::string err = cash::request(cash::kLimit, g_st.zh, true);
                 g_lastAutoCashMs = now + (err.empty() ? 10000 : 15000);
             } else {
                 g_lastAutoCashMs = now + 3000;
             }
         }
     }
-
-    tickTeleport();
 }
 
 // ---------------------------------------------------------------------------
@@ -735,10 +1069,14 @@ std::string formatNearbyPedShort(const spawn::NearbyPed& np, int rank1Based) {
                     : np.isLucia ? L("露西亚", "Lucia")
                     : np.isMale  ? L("男", "M")
                                  : L("女", "F");
-    char buf[64];
-    snprintf(buf, sizeof(buf), "#%d %s %.1fm", rank1Based, who, np.dist);
+    const char* tag = spawn::hasSavedTargetLook(np.ped) ? L(" [已存]", " [Saved]") : "";
+    char buf[80];
+    snprintf(buf, sizeof(buf), "#%d %s %.1fm%s", rank1Based, who, np.dist, tag);
     return buf;
 }
+
+std::vector<const VehModel*> g_vehicleLists[kVehCategoryCount];
+std::vector<const WeaponModel*> g_weaponLists[kWeaponCategoryCount];
 
 void pushPage(Page p) {
     g_navStack.push_back({g_page, g_sel, g_scroll});
@@ -746,7 +1084,25 @@ void pushPage(Page p) {
     g_sel    = 0;
     g_scroll = 0;
     g_menuDirty = true;
-    if (p == Page::Progress || p == Page::Fitness) {
+    if (p == Page::SpawnVehCats) {
+        for (int i = 0; i < kVehCategoryCount; ++i) {
+            const auto& cat = kVehCategories[i];
+            auto& list = g_vehicleLists[i];
+            list.clear();
+            for (int j = 0; j < cat.count; ++j) {
+                if (spawn::isVehicleModelAvailable(cat.models[j].key)) list.push_back(&cat.models[j]);
+            }
+        }
+    } else if (p == Page::SpawnWeapCats) {
+        for (int i = 0; i < kWeaponCategoryCount; ++i) {
+            const auto& cat = kWeaponCategories[i];
+            auto& list = g_weaponLists[i];
+            list.clear();
+            for (int j = 0; j < cat.count; ++j) {
+                if (N::IS_WEAPON_VALID(cat.weapons[j].hash)) list.push_back(&cat.weapons[j]);
+            }
+        }
+    } else if (p == Page::Progress) {
         auto who = spawn::currentProtagonist();
         if (who == spawn::Protagonist::Lucia) g_st.progCharIdx = progress::kCharLucia;
         else if (who == spawn::Protagonist::Jason) g_st.progCharIdx = progress::kCharJason;
@@ -812,10 +1168,10 @@ std::string pageTitle(Page p) {
         case Page::OutfitRemove:       return L("脱下部位 / 清空服装", "Remove Clothing Slots");
         case Page::TargetOutfitRemove: return L("移除指定角色服装 (按距离选择)", "Remove Ped Clothing (By Distance)");
         case Page::Weapons:          return L("武器与战斗", "Weapons & Combat");
-        case Page::SpawnWeapCats:    return L("刷出武器 — 选择分类 (106款)", "Spawn Weapon — Category (106)");
+        case Page::SpawnWeapCats:    return L("刷出武器 — 选择分类", "Spawn Weapon — Category");
         case Page::SpawnWeapList:    return L(kWeaponCategories[g_weapCatIdx].zh, kWeaponCategories[g_weapCatIdx].en);
         case Page::Vehicle:          return L("载具管理", "Vehicles");
-        case Page::SpawnVehCats:     return L("刷出载具 — 选择分类 (273款)", "Spawn Vehicle — Category (273)");
+        case Page::SpawnVehCats:     return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
         case Page::SpawnVehList:     return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
         case Page::Teleport:         return L("传送与位置", "Teleport");
         case Page::Landmarks:        return L("莱奥尼达热门地标", "Leonida Landmarks");
@@ -869,26 +1225,16 @@ std::vector<MenuItem> buildItems(Page page) {
     } else if (page == Page::Player) {
         addSub("通缉与警方",                    "Wanted & Police",         Page::PlayerWanted);
         addSub("现金管理",                      "Cash",                    Page::PlayerCash);
-        addTog("无敌模式", "God Mode", g_st.godMode, [](bool on) {
-            if (!on) { Ped p = N::PLAYER_PED_ID(); if (p.valid()) N::SET_ENTITY_INVINCIBLE(p, FALSE); }
-        });
+        addTog("无敌模式", "God Mode", g_st.godMode);
         addAct("满血满状态", "Heal & Max Vitals", healPlayer);
-        addTog("隐身模式", "Invisible", g_st.invisible, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            if (p.valid()) N::SET_ENTITY_VISIBLE(p, on ? FALSE : TRUE);
-        });
-        addTog("防摔倒 / 防布娃娃", "No Ragdoll", g_st.noRagdoll, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            if (p.valid()) N::SET_PED_CAN_RAGDOLL(p, on ? FALSE : TRUE);
-        });
+        addTog("隐身模式", "Invisible", g_st.invisible);
+        addTog("防摔倒 / 防布娃娃", "No Ragdoll", g_st.noRagdoll);
         {
             char buf[32];
             snprintf(buf, sizeof(buf), "%.1fx", kMoveRates[g_st.moveRateIdx]);
             addChoice("移动速度倍率", "Move Speed", buf, [](int dir) {
                 int cnt = static_cast<int>(sizeof(kMoveRates) / sizeof(kMoveRates[0]));
                 g_st.moveRateIdx = (g_st.moveRateIdx + dir + cnt) % cnt;
-                Ped p = N::PLAYER_PED_ID();
-                if (p.valid()) N::SET_PED_MOVE_RATE_OVERRIDE(p, kMoveRates[g_st.moveRateIdx]);
                 saveConfig(false);
             });
         }
@@ -902,71 +1248,29 @@ std::vector<MenuItem> buildItems(Page page) {
         {
             Ped p = N::PLAYER_PED_ID();
             int curW = p.valid() ? N::GET_PLAYER_WANTED_LEVEL(p) : 0;
-            addChoice("通缉星级 (0-6★)", "Wanted Level (0-6)", std::to_string(curW) + " ★", [](int dir) {
-                Ped pp = N::PLAYER_PED_ID();
-                if (!pp.valid()) return;
-                int w = std::clamp(N::GET_PLAYER_WANTED_LEVEL(pp) + dir, 0, 6);
-                if (w == 0) {
-                    clearWantedNow();
-                } else {
-                    g_clearWantedTicks  = 0;
-                    g_st.neverWanted    = false;
-                    g_st.policeIgnore   = false;
-                    g_st.everyoneIgnore = false;
-                    g_st.noTraffic      = false;
-                    g_st.noPeds         = false;
-                    N::SET_DISABLE_PLAYER_WANTED_LEVEL(pp, FALSE);
-                    N::SET_POLICE_IGNORE_PLAYER(pp, FALSE);
-                    N::SET_EVERYONE_IGNORE_PLAYER(pp, FALSE);
-                    N::SET_MAX_WANTED_LEVEL(6);
-                    N::VI_RAISE_PLAYER_WANTED_LEVEL(pp, w);
-                }
-            });
+            addChoice("通缉星级 (0-6★)", "Wanted Level (0-6)", std::to_string(curW) + " ★", changeWanted);
         }
-        addAct("立即清除通缉", "Clear Wanted Level", []() {
-            clearWantedNow();
-            overlay::toast(L("通缉已清除", "Wanted level cleared"));
-        });
-        addTog("永不通缉", "Never Wanted", g_st.neverWanted, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            N::SET_MAX_WANTED_LEVEL(on ? 0 : 6);
-            if (on && p.valid()) {
-                N::VI_RAISE_PLAYER_WANTED_LEVEL(p, 0);
-                N::CLEAR_PLAYER_WANTED_LEVEL(p);
-            }
-        });
-        addTog("警察无视玩家", "Police Ignore Player", g_st.policeIgnore, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            if (p.valid()) N::SET_POLICE_IGNORE_PLAYER(p, on ? TRUE : FALSE);
-        });
-        addTog("全员无视玩家", "Everyone Ignore Player", g_st.everyoneIgnore, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            if (p.valid()) N::SET_EVERYONE_IGNORE_PLAYER(p, on ? TRUE : FALSE);
-        });
+        addAct("立即清除通缉", "Clear Wanted Level", clearWantedNow);
+        addTog("永不通缉", "Never Wanted", g_st.neverWanted);
+        addTog("警察无视玩家", "Police Ignore Player", g_st.policeIgnore);
+        addTog("全员无视玩家", "Everyone Ignore Player", g_st.everyoneIgnore);
     } else if (page == Page::PlayerCash) {
-        {
-            int64_t c = cash::getCash();
-            addInfo("当前随身现金", "Current Cash", (c >= 0) ? formatCash(c) : L("未读取", "N/A"));
-        }
-        int64_t selAmt = kCashAmounts[std::clamp(g_st.cashAmountIdx, 0, kCashAmountCount - 1)];
-        std::string amtStr = formatCash(selAmt);
-        addChoice("选择调整数额 (←/→)", "Cash Amount (←/→)", amtStr, [](int dir) {
+        const int64_t balance = cash::getCash();
+        addInfo("当前随身现金", "Current Cash", balance >= 0 ? formatCash(balance) : L("未读取", "N/A"));
+        const int64_t amount = kCashAmounts[g_st.cashAmountIdx];
+        addChoice("选择调整数额 (←/→)", "Cash Amount (←/→)", formatCash(amount), [](int dir) {
             g_st.cashAmountIdx = (g_st.cashAmountIdx + dir + kCashAmountCount) % kCashAmountCount;
             saveConfig(false);
         });
-        {
-            std::string addZh = "增加现金 (+" + amtStr + ")";
-            std::string addEn = "Add Cash (+" + amtStr + ")";
-            items.push_back({L(addZh.c_str(), addEn.c_str()), "", ItemKind::Action, false, doAddCustomCash, nullptr});
-        }
-        {
-            std::string subZh = "减少现金 (-" + amtStr + ")";
-            std::string subEn = "Remove Cash (-" + amtStr + ")";
-            items.push_back({L(subZh.c_str(), subEn.c_str()), "", ItemKind::Action, false, doRemoveCustomCash, nullptr});
-        }
-        addAct("一键补满现金 (+$250,000 / 满上限)", "Refill Max Cash (Story Cheat)", doAddStoryCash);
-        addAct("清空随身现金 ($0)", "Clear Carried Cash ($0)", doClearCash);
-        addTog("自动保持满现金 (<$15k自动补)", "Auto-Refill Cash (<$15k)", g_st.autoRefillCash);
+        const int64_t add = balance < 0 ? amount : std::clamp(cash::kLimit - balance, int64_t{0}, amount);
+        const int64_t take = balance < 0 ? amount : std::min(balance, amount);
+        items.push_back({std::string(L("增加现金 (+", "Add Cash (+")) + formatCash(add) + ")", "", ItemKind::Action,
+                         false, [amount]() { adjustCash(amount); }, nullptr});
+        items.push_back({std::string(L("减少现金 (-", "Remove Cash (-")) + formatCash(take) + ")", "", ItemKind::Action,
+                         false, [amount]() { adjustCash(-amount); }, nullptr});
+        addAct("补满随身现金 ($20,000)", "Fill Wallet ($20,000)", []() { adjustCash(cash::kLimit); });
+        addAct("清空随身现金 ($0)", "Clear Carried Cash ($0)", []() { adjustCash(INT64_MIN); });
+        addTog("自动补满现金 (低于 $15,000)", "Auto-Refill Cash (<$15k)", g_st.autoRefillCash);
     } else if (page == Page::Progress) {
         int ch = std::clamp(g_st.progCharIdx, 0, 1);
         const char* charLabelZh = (ch == progress::kCharJason) ? "杰森 (Jason)" : "露西亚 (Lucia)";
@@ -976,21 +1280,21 @@ std::vector<MenuItem> buildItems(Page page) {
 
         addSub("健身与体能 (肌肉/生命/耐力/力量/专注)", "Fitness & Physique (5 Stats)", Page::Fitness);
 
-        static const char* kCrimZh[4] = {"Lv.0 专业冷静", "Lv.1 老练冷酷", "Lv.2 暴力凶残", "Lv.3 疯批极恶"};
-        static const char* kCrimEn[4] = {"Lv.0 Professional", "Lv.1 Hardened", "Lv.2 Violent", "Lv.3 Psycho"};
+        static const char* kCrimZh[progress::kProfileCount] = {"Lv.0 专业冷静", "Lv.1 老练冷酷", "Lv.2 暴力凶残", "Lv.3 疯批极恶", "无可救药"};
+        static const char* kCrimEn[progress::kProfileCount] = {"Lv.0 Professional", "Lv.1 Hardened", "Lv.2 Violent", "Lv.3 Psycho", "Irredeemable"};
         {
             int curLv = progress::getCriminalProfileLevel(ch);
-            std::string curStr = (curLv >= 0 && curLv <= 3) ? L(kCrimZh[curLv], kCrimEn[curLv]) : L("未读取", "N/A");
+            std::string curStr = (curLv >= 0 && curLv < progress::kProfileCount) ? L(kCrimZh[curLv], kCrimEn[curLv]) : L("未读取", "N/A");
             addInfo("当前犯罪侧写等级", "Current Criminal Profile", curStr);
         }
         {
-            int t = std::clamp(g_st.crimTarget[ch], 0, 3);
+            int t = std::clamp(g_st.crimTarget[ch], 0, progress::kProfileCount - 1);
             addChoice("修改犯罪侧写 (按Enter应用)", "Set Criminal Profile (Enter)", L(kCrimZh[t], kCrimEn[t]),
-                      [ch](int dir) { g_st.crimTarget[ch] = (g_st.crimTarget[ch] + dir + 4) % 4; },
+                      [ch](int dir) { g_st.crimTarget[ch] = (g_st.crimTarget[ch] + dir + progress::kProfileCount) % progress::kProfileCount; },
                       [ch]() {
                           std::string err = progress::setCriminalProfileLevel(ch, g_st.crimTarget[ch], g_st.zh);
                           if (!err.empty()) overlay::toast(err);
-                          else overlay::toast(L("正在切换犯罪侧写等级...", "Updating criminal profile..."));
+                          else overlay::toast(L("犯罪侧写已更新", "Criminal profile updated"));
                       });
         }
 
@@ -1079,14 +1383,14 @@ std::vector<MenuItem> buildItems(Page page) {
             else overlay::toast(L("已同步全部健身属性", "All fitness attributes applied"));
         });
     } else if (page == Page::OutfitMenu) {
-        spawn::Protagonist curChar = spawn::currentProtagonist();
+        const auto curChar = spawn::currentProtagonist();
         bool isLucia = (curChar == spawn::Protagonist::Lucia);
-        spawn::Protagonist targetChar = isLucia ? spawn::Protagonist::Lucia : spawn::Protagonist::Jason;
+        const auto targetChar = curChar;
         addInfo("当前操控主角", "Active Protagonist",
                 isLucia ? L("露西亚 (Lucia)", "Lucia")
                         : (curChar == spawn::Protagonist::Jason ? L("杰森 (Jason)", "Jason")
                                                                 : L("未识别", "Unknown")));
-        {
+        if (curChar != spawn::Protagonist::Unknown) {
             char setBuf[64];
             char pieceBuf[64];
             if (isLucia) {
@@ -1153,22 +1457,10 @@ std::vector<MenuItem> buildItems(Page page) {
                                      "Protagonist changed — return to Wardrobe menu"));
                     return;
                 }
-                progress::WardrobeGrantResult gr{};
-                if (g_st.autoGrantWardrobe && progress::isWardrobeGrantAvailable()) {
-                    gr = progress::grantWardrobeGarments(set.items, set.count);
-                }
-                std::string err = spawn::applyGarments(set.items, set.count, label, true, g_st.zh, targetChar);
-                if (!err.empty()) {
-                    overlay::toast(err);
-                } else if (gr.granted > 0) {
-                    char buf[160];
-                    snprintf(buf, sizeof(buf),
-                             g_st.zh ? "已写入衣柜(+%d件) 并穿戴: %s" : "Added to wardrobe (+%d) & equipping: %s",
-                             gr.granted, label.c_str());
-                    overlay::toast(buf);
-                } else {
-                    overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
-                }
+                const auto err = spawn::applyGarments(set.items, set.count, label, true, g_st.zh,
+                                                       targetChar, g_st.autoGrantWardrobe);
+                if (!err.empty()) overlay::toast(err);
+                else overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
             }, nullptr});
         }
     } else if (page == Page::OutfitPieces) {
@@ -1186,18 +1478,10 @@ std::vector<MenuItem> buildItems(Page page) {
                     return;
                 }
                 uint32_t item = piece.hash;
-                progress::WardrobeGrantResult gr{};
-                if (g_st.autoGrantWardrobe && progress::isWardrobeGrantAvailable()) {
-                    gr = progress::grantWardrobeGarments(&item, 1);
-                }
-                std::string err = spawn::applyGarments(&item, 1, label, false, g_st.zh, targetChar);
-                if (!err.empty()) {
-                    overlay::toast(err);
-                } else if (gr.granted > 0) {
-                    overlay::toast(std::string(L("已写入衣柜并穿戴: ", "Added to wardrobe & equipping: ")) + label);
-                } else {
-                    overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
-                }
+                const auto err = spawn::applyGarments(&item, 1, label, false, g_st.zh,
+                                                       targetChar, g_st.autoGrantWardrobe);
+                if (!err.empty()) overlay::toast(err);
+                else overlay::toast(std::string(L("正在穿戴: ", "Equipping: ")) + label);
             }, nullptr});
         }
     } else if (page == Page::OutfitRemove) {
@@ -1260,6 +1544,20 @@ std::vector<MenuItem> buildItems(Page page) {
             if (!err.empty()) overlay::toast(err);
             else overlay::toast(L("正在恢复所选角色原穿搭...", "Restoring selected ped outfit..."));
         });
+        {
+            int savedCnt = spawn::savedTargetLookCount();
+            if (savedCnt > 0) {
+                char rbuf[96];
+                snprintf(rbuf, sizeof(rbuf),
+                         g_st.zh ? "恢复全部已脱衣角色原穿搭 (%d人)" : "Restore All Stripped Peds (%d)",
+                         savedCnt);
+                items.push_back({rbuf, "", ItemKind::Action, false, []() {
+                    std::string err = spawn::restoreAllTargetPedLooks(g_st.zh);
+                    if (!err.empty()) overlay::toast(err);
+                    else overlay::toast(L("正在依次恢复全部角色原穿搭...", "Restoring all stripped ped outfits..."));
+                }, nullptr});
+            }
+        }
         for (int i = 0; i < kRemovableSlotCount; ++i) {
             const auto& slot = kRemovableSlots[i];
             std::string label = L(slot.zh, slot.en);
@@ -1276,7 +1574,7 @@ std::vector<MenuItem> buildItems(Page page) {
             g_lastAutoStrippedPed = Ped{};
         });
     } else if (page == Page::Weapons) {
-        addSub("刷出武器 (106款全武器库)", "Spawn Weapon (106 Catalog)", Page::SpawnWeapCats);
+        addSub("刷出武器与工具", "Spawn Weapons & Gear", Page::SpawnWeapCats);
         addAct("★ 一键特种作战满配武器", "★ Give Spec-Ops Tactical Loadout", []() {
             static constexpr struct { uint32_t hash; uint32_t ammo; const char* zh; const char* en; } kLoadout[] = {
                 {0x5875B5DCu, 250, "克洛泽 K17 战术手枪",   "Klose K17"},
@@ -1301,24 +1599,23 @@ std::vector<MenuItem> buildItems(Page page) {
             if (!err.empty()) overlay::toast(err);
             else overlay::toast(L("当前武器弹药已补满", "Current weapon ammo refilled"));
         });
-        addTog("无限弹夹 (免换弹)", "Infinite Ammo Clip", g_st.infAmmo, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            if (p.valid()) N::SET_PED_INFINITE_AMMO_CLIP(p, on ? TRUE : FALSE);
-        });
+        addTog("无限弹夹 (免换弹)", "Infinite Ammo Clip", g_st.infAmmo);
         addTog("爆炸瞄准射击", "Explosive Aim Shots", g_st.explosiveAmmo);
     } else if (page == Page::SpawnWeapCats) {
         for (int i = 0; i < kWeaponCategoryCount; ++i) {
             const auto& cat = kWeaponCategories[i];
-            std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(cat.count) + ")";
+            const auto count = g_weaponLists[i].size();
+            if (!count) continue;
+            std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(count) + ")";
             items.push_back({label, ">", ItemKind::Submenu, false, [i]() {
                 g_weapCatIdx = i;
                 pushPage(Page::SpawnWeapList);
             }, nullptr});
         }
+        if (items.empty()) addInfo("当前没有可用的武器", "No weapons available", "");
     } else if (page == Page::SpawnWeapList) {
-        const auto& cat = kWeaponCategories[g_weapCatIdx];
-        for (int i = 0; i < cat.count; ++i) {
-            const auto& w = cat.weapons[i];
+        for (const auto* entry : g_weaponLists[g_weapCatIdx]) {
+            const auto& w = *entry;
             std::string displayName = L(w.zh, w.en);
             bool owned = progress::ownsWeapon(w.hash);
             std::string badge = owned ? L("已持有/装备", "Owned") : L("刷出", "Spawn");
@@ -1328,32 +1625,18 @@ std::vector<MenuItem> buildItems(Page page) {
             }, nullptr});
         }
     } else if (page == Page::Vehicle) {
-        addSub("刷出载具 (273款 + 真警车)", "Spawn Vehicle (273 + Police)", Page::SpawnVehCats);
+        addSub("刷出载具与警车", "Spawn Vehicles & Police Cars", Page::SpawnVehCats);
         addTog("刷出后自动上车", "Warp Into Spawned Vehicle", g_st.warpIntoVeh);
         addTog("刷出时替换上一辆 (防重叠爆炸)", "Replace Previous Spawned Veh", g_st.replaceLastVeh);
         addTog("开警车不被通缉 (自动免通缉)", "No Wanted in Spawned Police Car", g_st.policeCarNoWanted);
-        addTog("载具无敌 (防爆胎/不损)", "Vehicle God Mode", g_st.vehGod, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
-            if (v.valid() && !on) {
-                N::SET_ENTITY_INVINCIBLE(v, FALSE);
-                N::SET_VEHICLE_TYRES_CAN_BURST(v, TRUE);
-                N::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, TRUE);
-            }
-        });
-        addTog("安全带 (防甩出车外)", "Seatbelt (No Eject)", g_st.seatbelt, [](bool on) {
-            Ped p = N::PLAYER_PED_ID();
-            if (p.valid()) N::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(p, on ? 1 : 0);
-        });
+        addTog("载具无敌 (防爆胎/不损)", "Vehicle God Mode", g_st.vehGod);
+        addTog("安全带 (防甩出车外)", "Seatbelt (No Eject)", g_st.seatbelt);
         {
             char buf[32];
             snprintf(buf, sizeof(buf), "%.0fx", kVehPowers[g_st.vehPowerIdx]);
             addChoice("引擎动力倍率", "Engine Power Multiplier", buf, [](int dir) {
                 int cnt = static_cast<int>(sizeof(kVehPowers) / sizeof(kVehPowers[0]));
                 g_st.vehPowerIdx = (g_st.vehPowerIdx + dir + cnt) % cnt;
-                Ped p = N::PLAYER_PED_ID();
-                Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
-                if (v.valid()) N::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kVehPowers[g_st.vehPowerIdx]);
                 saveConfig(false);
             });
         }
@@ -1363,6 +1646,8 @@ std::vector<MenuItem> buildItems(Page page) {
             Ped p = N::PLAYER_PED_ID();
             Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
             if (v.valid()) {
+                const auto rotation = N::GET_ENTITY_ROTATION(v, 2);
+                N::SET_ENTITY_ROTATION(v, {0.0f, 0.0f, rotation.z}, 2, TRUE);
                 N::SET_VEHICLE_ON_GROUND_PROPERLY(v, FALSE, 0, FALSE);
                 overlay::toast(L("载具已回正", "Vehicle flipped upright"));
             } else {
@@ -1399,33 +1684,34 @@ std::vector<MenuItem> buildItems(Page page) {
         addAct("★ 刷出当前辖区真警车 (带警灯警笛)", "★ Spawn Local Police Cruiser", []() {
             std::string label = L("当前辖区警车", "Local Police Cruiser");
             std::string err = spawn::requestPoliceCar(true, label, g_st.warpIntoVeh,
-                                                      g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+                                                      g_st.replaceLastVeh, g_st.zh);
             if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
             else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
         });
         addAct("★ 刷出巡逻警车 (洛莱恩/蒙塔涅)", "★ Spawn Patrol Police Car", []() {
             std::string label = L("巡逻警车", "Patrol Police Car");
             std::string err = spawn::requestPoliceCar(false, label, g_st.warpIntoVeh,
-                                                      g_st.replaceLastVeh, g_st.vehGod, g_st.zh);
+                                                      g_st.replaceLastVeh, g_st.zh);
             if (!err.empty()) overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
             else overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + label);
         });
         for (int i = 0; i < kVehCategoryCount; ++i) {
             const auto& cat = kVehCategories[i];
-            std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(cat.count) + ")";
+            const auto count = g_vehicleLists[i].size();
+            if (!count) continue;
+            std::string label = std::string(L(cat.zh, cat.en)) + " (" + std::to_string(count) + ")";
             items.push_back({label, ">", ItemKind::Submenu, false, [i]() {
                 g_vehCatIdx = i;
                 pushPage(Page::SpawnVehList);
             }, nullptr});
         }
     } else if (page == Page::SpawnVehList) {
-        const auto& cat = kVehCategories[g_vehCatIdx];
-        for (int i = 0; i < cat.count; ++i) {
-            const auto& m = cat.models[i];
+        for (const auto* entry : g_vehicleLists[g_vehCatIdx]) {
+            const auto& m = *entry;
             std::string displayName = L(m.zh, m.en);
             items.push_back({displayName, m.id, ItemKind::Action, false, [m, displayName]() {
                 std::string err = spawn::requestVehicle(m.key, displayName, m.kind,
-                                                        g_st.warpIntoVeh, g_st.replaceLastVeh, g_st.vehGod);
+                                                        g_st.warpIntoVeh && m.hasDriverSeat, g_st.replaceLastVeh, g_st.zh);
                 if (!err.empty()) {
                     overlay::toast(std::string(L("刷出失败: ", "Spawn failed: ")) + err);
                 } else {
@@ -1445,12 +1731,16 @@ std::vector<MenuItem> buildItems(Page page) {
         addSub("莱奥尼达热门地标 (12处)", "Leonida Landmarks (12)", Page::Landmarks);
         addSub("自定义坐标槽位 (3组)", "Saved Position Slots (3)", Page::TeleportSlots);
         addAct("向前方穿墙传送 15m", "Teleport Forward 15m", []() {
+            if (teleportBusy()) return;
+            g_tp.watchUntil = 0;
             Entity e = currentMover();
             if (!e.valid()) return;
             Vector3 next = N::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(e, Vector3{0.0f, 15.0f, 0.5f, 0.0f});
             teleportRaw(e, next);
         });
         addAct("向高空传送 40m", "Teleport Up 40m", []() {
+            if (teleportBusy()) return;
+            g_tp.watchUntil = 0;
             Entity e = currentMover();
             if (!e.valid()) return;
             Vector3 pos = N::GET_ENTITY_COORDS(e, FALSE);
@@ -1460,7 +1750,7 @@ std::vector<MenuItem> buildItems(Page page) {
     } else if (page == Page::Landmarks) {
         for (const auto& lm : kLandmarks) {
             items.push_back({L(lm.zh, lm.en), "", ItemKind::Action, false, [lm]() {
-                startSafeTeleport(Vector3{lm.x, lm.y, lm.z, 0.0f}, L(lm.zh, lm.en));
+                startSafeTeleport(Vector3{lm.x, lm.y, lm.z, 0.0f}, L(lm.zh, lm.en), true);
             }, nullptr});
         }
     } else if (page == Page::TeleportSlots) {
@@ -1468,35 +1758,40 @@ std::vector<MenuItem> buildItems(Page page) {
             std::string saveZh = "保存当前位置 -> 槽位 " + std::to_string(i + 1);
             std::string saveEn = "Save Position -> Slot " + std::to_string(i + 1);
             items.push_back({g_st.zh ? saveZh : saveEn, "", ItemKind::Action, false, [i]() {
+                if (teleportBusy()) return;
                 Entity e = currentMover();
                 if (!e.valid()) return;
                 Vector3 c = N::GET_ENTITY_COORDS(e, FALSE);
+                if (!validPosition(c)) return;
+                const auto previous = g_st.slots[i];
                 g_st.slots[i] = {true, c.x, c.y, c.z};
-                saveConfig();
+                if (!saveConfig()) {
+                    g_st.slots[i] = previous;
+                    return;
+                }
                 overlay::toast(std::string(L("已保存到槽位 ", "Saved to Slot ")) + std::to_string(i + 1));
             }, nullptr});
 
             std::string goZh = "传送至槽位 " + std::to_string(i + 1);
             std::string goEn = "Go to Slot " + std::to_string(i + 1);
             std::string stStr = g_st.slots[i].valid ? L("已存", "Saved") : L("空", "Empty");
-            items.push_back({g_st.zh ? goZh : goEn, stStr, ItemKind::Choice, false, [i]() {
+            items.push_back({g_st.zh ? goZh : goEn, stStr, ItemKind::Action, false, [i]() {
                 if (!g_st.slots[i].valid) {
                     overlay::toast(L("该槽位尚未保存坐标", "Slot is empty"));
                     return;
                 }
                 startSafeTeleport(Vector3{g_st.slots[i].x, g_st.slots[i].y, g_st.slots[i].z, 0.0f},
-                                  std::string(L("槽位 ", "Slot ")) + std::to_string(i + 1));
+                                  std::string(L("槽位 ", "Slot ")) + std::to_string(i + 1), true);
             }, nullptr});
         }
     } else if (page == Page::World) {
         addSub("时间设置", "Time of Day", Page::WorldTime);
-        addChoice("切换天气", "Weather", L(kWeathers[g_st.weatherIdx].zh, kWeathers[g_st.weatherIdx].en),
-                  [](int dir) { applyWeather(g_st.weatherIdx + dir); },
-                  []() { applyWeather(g_st.weatherIdx); });
-        addAct("恢复动态天气", "Clear Weather Persist", []() {
-            N::CLEAR_WEATHER_TYPE_PERSIST();
-            overlay::toast(L("已恢复自动动态天气", "Dynamic weather restored"));
-        });
+        const char* weather = g_st.weatherIdx < 0 ? L("动态", "Dynamic")
+                              : L(kWeathers[g_st.weatherIdx].zh, kWeathers[g_st.weatherIdx].en);
+        addChoice("切换天气", "Weather", weather, [](int dir) {
+            applyWeather(g_st.weatherIdx < 0 ? (dir > 0 ? 0 : -1) : g_st.weatherIdx + dir);
+        }, []() { applyWeather(std::max(0, g_st.weatherIdx)); });
+        addAct("恢复动态天气", "Restore Dynamic Weather", restoreWeather);
         {
             char sbuf[32];
             snprintf(sbuf, sizeof(sbuf), "%.2fx", kTimeScales[g_st.timeScaleIdx]);
@@ -1559,12 +1854,16 @@ std::vector<MenuItem> buildItems(Page page) {
     return items;
 }
 
-bool handleMenuInput(const std::vector<MenuItem>& items) {
-    int count = static_cast<int>(items.size());
-    if (count == 0) return false;
-    if (g_sel >= count) g_sel = count - 1;
-    if (g_sel < 0) g_sel = 0;
+void clampSelection(int count) {
+    g_sel = std::clamp(g_sel, 0, std::max(0, count - 1));
+    g_scroll = std::clamp(g_scroll, 0, std::max(0, count - kMaxVisibleRows));
+    if (g_sel < g_scroll) g_scroll = g_sel;
+    if (g_sel >= g_scroll + kMaxVisibleRows) g_scroll = g_sel - kMaxVisibleRows + 1;
+}
 
+bool handleMenuInput(const std::vector<MenuItem>& items) {
+    const int count = static_cast<int>(items.size());
+    clampSelection(count);
     bool up    = core::keyPressed(VK_UP)    || core::keyPressed(VK_NUMPAD8) || core::padPressed(XINPUT_GAMEPAD_DPAD_UP);
     bool down  = core::keyPressed(VK_DOWN)  || core::keyPressed(VK_NUMPAD2) || core::padPressed(XINPUT_GAMEPAD_DPAD_DOWN);
     bool left  = core::keyPressed(VK_LEFT)  || core::keyPressed(VK_NUMPAD4) || core::padPressed(XINPUT_GAMEPAD_DPAD_LEFT);
@@ -1572,26 +1871,26 @@ bool handleMenuInput(const std::vector<MenuItem>& items) {
     bool enter = core::keyPressed(VK_RETURN)|| core::keyPressed(VK_NUMPAD5) || core::padPressed(XINPUT_GAMEPAD_A);
     bool back  = core::keyPressed(VK_BACK)  || core::keyPressed(VK_ESCAPE)  || core::keyPressed(VK_NUMPAD0) || core::padPressed(XINPUT_GAMEPAD_B);
 
-    bool moved = false;
-    if (up)   { g_sel = (g_sel - 1 + count) % count; moved = true; }
-    if (down) { g_sel = (g_sel + 1) % count; moved = true; }
-
-    if (g_sel < g_scroll) g_scroll = g_sel;
-    if (g_sel >= g_scroll + kMaxVisibleRows) g_scroll = g_sel - kMaxVisibleRows + 1;
-
-    bool changed = moved;
-    const auto& cur = items[static_cast<size_t>(g_sel)];
-    if (left && cur.onStep)  { cur.onStep(-1); changed = true; }
-    if (right && cur.onStep) { cur.onStep(1);  changed = true; }
-    if (enter && cur.onEnter) {
-        cur.onEnter();
-        return true;
-    }
     if (back) {
         popPage();
         return true;
     }
-    return changed;
+    if (items.empty()) return false;
+    if (up != down) {
+        g_sel = (g_sel + (up ? count - 1 : 1)) % count;
+        clampSelection(count);
+        return true;
+    }
+    const auto& cur = items[static_cast<size_t>(g_sel)];
+    if (enter && cur.onEnter) {
+        cur.onEnter();
+        return true;
+    }
+    if (left != right && cur.onStep) {
+        cur.onStep(left ? -1 : 1);
+        return true;
+    }
+    return false;
 }
 
 void renderMenu(const std::vector<MenuItem>& items) {
@@ -1610,6 +1909,7 @@ void renderMenu(const std::vector<MenuItem>& items) {
     constexpr float kFooterH = 30.0f;
 
     int count   = static_cast<int>(items.size());
+    clampSelection(count);
     int visible = std::min(count, kMaxVisibleRows);
     float totalH = kHeaderH + kSubH + visible * kRowH + kFooterH + 8.0f;
 
@@ -1621,7 +1921,7 @@ void renderMenu(const std::vector<MenuItem>& items) {
     overlay::drawRect(kX, kY, kW, kHeaderH, 0x1A102AF2, 10.0f);
     overlay::drawRect(kX, kY + kHeaderH - 3.0f, kW, 3.0f, 0xFF2E93FF, 0.0f);
     overlay::drawText("GTA VI TRAINER", kX + 18.0f, kY + 8.0f, kW - 36.0f, 28.0f, 21.0f, 0xFFFFFFFF, overlay::ALIGN_LEFT, true);
-    overlay::drawText(L("XSEmu 独立修改器  v1.0", "XSEmu Standalone Trainer  v1.0"),
+    overlay::drawText(L("XSEmu 独立修改器", "XSEmu Standalone Trainer"),
                       kX + 18.0f, kY + 36.0f, kW - 36.0f, 22.0f, 12.5f, 0x00E5FFFF, overlay::ALIGN_LEFT, false);
 
     // Subheader: page name + index counter
@@ -1646,7 +1946,9 @@ void renderMenu(const std::vector<MenuItem>& items) {
         }
 
         uint32_t textCol = selected ? 0xFFFFFFFF : (it.kind == ItemKind::Info ? 0x9AA6C8FF : 0xDCE4F7FF);
-        float labelW = (it.kind == ItemKind::Action && it.value.empty()) ? (kW - 40.0f) : (kW - 165.0f);
+        const float labelW = kW - (it.kind == ItemKind::Toggle ? 100.0f :
+                                    it.kind == ItemKind::Submenu ? 64.0f :
+                                    it.value.empty() ? 40.0f : 165.0f);
         overlay::drawText(it.label, kX + 20.0f, ry, labelW, kRowH, 14.0f, textCol, overlay::ALIGN_LEFT, selected);
 
         if (it.kind == ItemKind::Toggle) {
@@ -1683,6 +1985,7 @@ void renderMenu(const std::vector<MenuItem>& items) {
 
 void init() {
     loadConfig();
+    g_applyGravity = g_st.gravityLevel != 0;
     core::log("Trainer initialized");
 }
 
@@ -1693,11 +1996,12 @@ void onTick() {
     }
 
     tickContinuousFeatures();
+    checkCash();
     spawn::tick(g_st.vehGod);
     progress::tick();
 
     bool toggleKey = core::keyPressed(VK_F5);
-    bool togglePad = core::padDown(XINPUT_GAMEPAD_RIGHT_SHOULDER) && core::padPressed(XINPUT_GAMEPAD_DPAD_LEFT);
+    bool togglePad = core::padPressed(XINPUT_GAMEPAD_RIGHT_SHOULDER | XINPUT_GAMEPAD_DPAD_LEFT);
     if (toggleKey || togglePad) {
         g_menuOpen  = !g_menuOpen;
         g_menuDirty = true;
@@ -1714,7 +2018,9 @@ void onTick() {
 
     static std::vector<MenuItem> s_cachedItems;
     ULONGLONG now = GetTickCount64();
-    bool isDynamicPage = (g_page == Page::PlayerCash || g_page == Page::Progress ||
+    bool isDynamicPage = (g_page == Page::PlayerWanted || g_page == Page::OutfitMenu ||
+                          g_page == Page::TargetOutfitRemove ||
+                          g_page == Page::PlayerCash || g_page == Page::Progress ||
                           g_page == Page::Fitness    || g_page == Page::WorldTime ||
                           g_page == Page::Settings   || g_page == Page::SpawnWeapList);
     if (!g_menuWasOpen || g_menuDirty || (isDynamicPage && now >= g_menuRefreshAt)) {

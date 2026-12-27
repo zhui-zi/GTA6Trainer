@@ -2,6 +2,7 @@
 #include "core.h"
 #include "natives.h"
 #include "overlay.h"
+#include "spawn.h"
 
 #include <windows.h>
 
@@ -14,6 +15,7 @@
 #include <deque>
 #include <string>
 #include <unordered_set>
+#include <unordered_map>
 
 namespace progress {
 
@@ -22,6 +24,7 @@ namespace {
 constexpr uint32_t kKnownBuild = 1794606036u;
 
 // Protagonist keys & stat scopes (0 = Lucia, 1 = Jason)
+constexpr uint32_t kFitnessRecords[2]      = {0xD058819Fu, 0x072B3FF4u};
 constexpr uint32_t kCharKeys[2]            = {0x2FE5AF54u, 0x257E5BACu};
 constexpr uint32_t kCharScopes[2]          = {0xB3634B85u, 0x25350E5Cu};
 constexpr uint64_t kCharModels[2]          = {0x6B13B6B43F959856ull, 0xFBF1DAE41545B75Dull};  // Lucia, Jason
@@ -33,17 +36,13 @@ constexpr uint64_t kCharModels[2]          = {0x6B13B6B43F959856ull, 0xFBF1DAE41
 //   33 (0x21) = Focus   (0x3FCF821A)
 constexpr int      kPedAttrIdx[kAttrCount] = {29, 30, 31, 32, 33};
 constexpr uint32_t kAttrItems[kAttrCount]  = {0u, 0x9DCAFF51u, 0xBCE54899u, 0x5370CE85u, 0x3FCF821Au};
-constexpr uint32_t kGymItems[kAttrCount]   = {0xBA36579Au, 0u, 0x151FA137u, 0u, 0xE391E9E5u};  // muscle, none, cardio, none, focus
 constexpr uint32_t kStatKinds[2]           = {0xE118B47Eu, 0x87F41B44u};  // rank, points
-constexpr uint32_t kStatKindCurrentLvl     = 0x29BF0DEEu;                 // currentlevel
 
 // Scarlett 1.0.2.1 verified RVAs
 constexpr uintptr_t kRvaRelationshipObj = 0x0A94B7A8u;
 constexpr uintptr_t kRvaInvalidTx       = 0x0AB3CD80u;
 constexpr uintptr_t kRvaResolvePed      = 0x0526E340u;
 constexpr uintptr_t kRvaGetAttrStruct   = 0x0070BB10u;
-constexpr uintptr_t kRvaGetInventory    = 0x004DD470u;
-constexpr uintptr_t kRvaSubmitWeaponReq = 0x02EE4C60u;
 constexpr uintptr_t kRvaGetPedInvComp   = 0x050AB0D0u;
 constexpr uintptr_t kRvaInvAddItem      = 0x02ED1540u;
 constexpr uintptr_t kRvaInvAddItemDtor  = 0x02ED1FC0u;
@@ -57,13 +56,12 @@ constexpr uintptr_t kRvaCatalogLookup   = 0x00B1ED80u;
 constexpr uint64_t kNatAttrRankGet      = 0xD6FBF21F5B371DC1ull;
 constexpr uint64_t kNatAttrBaseRankSet  = 0xA2B82B1AA25ED1FDull;
 constexpr uint64_t kNatAttrRankSet      = 0xC9441974E6FA0BD7ull;
-constexpr uint64_t kNatStatIdGetInt     = 0x37FD10C1898043D5ull;
-constexpr uint64_t kNatStatIdSetInt     = 0x6A19A1115B220A20ull;
+constexpr uint64_t kNatCharacterId      = 0x0CDE8ACB5D22736Dull;
+constexpr uint64_t kNatCharacterRank    = 0x5BEA2E0B99571F5Aull;
 constexpr uint64_t kNatCrimScore        = 0x4FA3A918D3A62600ull;
 constexpr uint64_t kNatCrimLevel        = 0x6FD083FFCF8D1155ull;
 constexpr uint64_t kNatCrimState        = 0x8E7E5529D775CC9Full;
 constexpr uint64_t kNatCrimReset        = 0xB99BA0E3611EFFBBull;
-constexpr uint64_t kNatCrimTransition   = 0x708516B9C4A33070ull;
 constexpr uint64_t kNatRelGet           = 0x90E741FD01D39097ull;
 constexpr uint64_t kNatRelSet           = 0xE511D254B392363Dull;
 constexpr uint64_t kNatRelGrade         = 0x3F29BC097139E9E0ull;
@@ -78,34 +76,6 @@ struct StatId {
     int32_t  index;
 };
 
-struct alignas(16) WeaponInventoryRequest {
-    uint8_t  reserved[0x28]{};
-    uint64_t inventory_slot_override{0x100000001ull};
-    uint8_t  context[0x34]{};
-    uint32_t weapon{};
-    uint32_t source_context{};
-    uint32_t source_inventory{};
-    uint32_t reason{0xE5191663u};
-    uint32_t ammo_quantity{};
-    uint32_t slot_key{0xA1212100u};
-    uint32_t reserved_after_slot{};
-    uint8_t  flags[8]{};
-};
-static_assert(offsetof(WeaponInventoryRequest, weapon) == 0x64);
-static_assert(offsetof(WeaponInventoryRequest, reason) == 0x70);
-static_assert(offsetof(WeaponInventoryRequest, flags) == 0x80);
-static_assert(sizeof(WeaponInventoryRequest) == 0x90);
-
-struct CriminalTask {
-    bool      active   = false;
-    int       target   = 0;
-    int       steps    = 0;
-    bool      fallback = false;
-    bool      zh       = true;
-    ULONGLONG started  = 0;
-    ULONGLONG due      = 0;
-};
-
 struct RelationTask {
     bool      active = false;
     int       points = 0;
@@ -115,34 +85,28 @@ struct RelationTask {
 };
 
 struct WeaponQueueItem {
-    uint32_t    hash      = 0;
-    uint32_t    ammoQty   = 0;
+    Ped owner{};
+    Hash hash = 0;
+    uint32_t ammoQty = 0;
     std::string label;
-    bool        autoEquip = true;
-    bool        zh        = true;
+    bool autoEquip = false;
+    bool zh = true;
 };
 
 struct PendingWeapon {
-    bool        active       = false;
-    Ped         ped{};
-    uint32_t    hash         = 0;
-    uint32_t    ammoQty      = 0;
-    std::string label;
-    bool        autoEquip    = true;
-    bool        alreadyOwned = false;
-    bool        zh           = true;
-    ULONGLONG   deadline     = 0;
+    WeaponQueueItem item{};
+    bool equipping = false;
+    ULONGLONG deadline = 0;
 };
 
 uint8_t* g_gameBase = nullptr;
 PVOID    g_veh      = nullptr;
 
-CriminalTask                g_crimTasks[2];
 RelationTask                g_relTask;
 PendingWeapon               g_pendingWeap;
 std::deque<WeaponQueueItem> g_weapQueue;
 
-thread_local bool    t_inSafe  = false;
+thread_local volatile bool t_inSafe = false;
 thread_local DWORD   t_fault   = 0;
 thread_local jmp_buf t_safeJmp;
 
@@ -261,88 +225,73 @@ __attribute__((noinline)) bool applyRelationshipGradeSafe(uintptr_t obj, int gra
     return false;
 }
 
-bool submitWeaponRequestInternal(Ped ped, uint32_t weaponHash, uint32_t ammoQty) {
-    if (!g_gameBase || core::gameBuild() != kKnownBuild || !ped.valid()) return false;
-    if (!isExecutableRva(kRvaResolvePed) || !isExecutableRva(kRvaGetInventory) || !isExecutableRva(kRvaSubmitWeaponReq)) {
-        return false;
-    }
-
-    uint32_t invalidTx = 0;
-    if (!safeRead(reinterpret_cast<uintptr_t>(g_gameBase) + kRvaInvalidTx, invalidTx)) return false;
-
-    WeaponInventoryRequest req{};
-    req.weapon        = weaponHash;
-    req.ammo_quantity = ammoQty;
-    alignas(16) uint64_t callback[13]{};
-    uint32_t tx = invalidTx;
-
-    bool ok = false;
-    if (setjmp(t_safeJmp) == 0) {
-        t_inSafe = true;
-        auto resolvePed   = reinterpret_cast<void* (*)(const Ped*)>(g_gameBase + kRvaResolvePed);
-        auto getInventory = reinterpret_cast<void* (*)(uint32_t)>(g_gameBase + kRvaGetInventory);
-        auto submitReq    = reinterpret_cast<void (*)(void*, uint32_t*, WeaponInventoryRequest*, void*)>(
-            g_gameBase + kRvaSubmitWeaponReq);
-
-        uintptr_t entity = reinterpret_cast<uintptr_t>(resolvePed(&ped));
-        if (entity && isReadable(entity + 0x9C, sizeof(uint32_t))) {
-            uint32_t entityId = 0;
-            memcpy(&entityId, reinterpret_cast<const void*>(entity + 0x9C), sizeof(entityId));
-            uintptr_t inv = reinterpret_cast<uintptr_t>(getInventory(entityId));
-            if (inv && isReadable(inv + 0x190, 8)) {
-                submitReq(reinterpret_cast<void*>(inv + 0x190), &tx, &req, callback);
-                ok = (tx != invalidTx);
-            }
-        }
-        t_inSafe = false;
-    } else {
-        core::log("progress: submitWeaponRequest faulted (0x%08lX) weapon=0x%08X", t_fault, weaponHash);
-        return false;
-    }
-    return ok;
+Hash currentWeapon(Ped p) {
+    alignas(16) uint64_t data[2]{};
+    N::GET_CURRENT_PED_WEAPON(p, reinterpret_cast<Any>(data), 0, FALSE);
+    return static_cast<Hash>(data[0]);
 }
 
-void startNextQueuedWeapon() {
-    if (g_pendingWeap.active || g_weapQueue.empty()) return;
-    WeaponQueueItem item = std::move(g_weapQueue.front());
-    g_weapQueue.pop_front();
+bool fillAmmo(Ped p, Hash weapon, uint32_t defaultQty = 0, bool equipped = false) {
+    const Hash type = N::GET_PED_AMMO_TYPE_FROM_WEAPON(p, weapon);
+    if (!type) return false;
+    alignas(16) int count[4]{};
+    N::GET_MAX_AMMO(p, count, weapon);
+    const int amount = count[0] > 0 ? count[0] : static_cast<int>(defaultQty);
+    if (amount <= 0 || amount > 100000) return false;
+    if (N::GET_PED_AMMO_BY_TYPE(p, type) >= amount) return true;
+    N::SET_PED_AMMO_BY_TYPE(p, type, amount);
+    if (N::GET_PED_AMMO_BY_TYPE(p, type) >= amount) return true;
+    if (!equipped) return false;
+    N::REFILL_AMMO_IN_CURRENT_PED_WEAPON(p);
+    return N::GET_PED_AMMO_BY_TYPE(p, type) >= amount;
+}
 
-    Ped p = N::PLAYER_PED_ID();
-    if (!p.valid()) {
-        overlay::toast(item.zh ? "玩家角色未就绪" : "Player ped not ready");
-        return;
-    }
-    if (!N::IS_WEAPON_VALID(item.hash)) {
-        overlay::toast((item.zh ? "当前版本不支持该武器: " : "Weapon unavailable: ") + item.label);
-        return;
-    }
+bool hasWeapon(Ped p, Hash weapon) {
+    return N::IS_PED_CARRYING_WEAPON(p, weapon) || N::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE);
+}
 
-    bool owned = (N::HAS_PED_GOT_WEAPON(p, item.hash, 0, FALSE) != 0);
-    if (owned) {
-        if (item.autoEquip) {
-            N::SET_CURRENT_PED_WEAPON(p, item.hash, TRUE, 0, FALSE, FALSE, 4);
-            N::REFILL_AMMO_IN_CURRENT_PED_WEAPON(p);
+void tickWeapons(ULONGLONG now) {
+    const bool waiting = spawn::weaponGrantPending();
+    if (g_weapQueue.empty() && !g_pendingWeap.deadline) return;
+    const Ped p = N::PLAYER_PED_ID();
+    auto& job = g_pendingWeap;
+    if (!job.deadline) {
+        if (waiting) return;
+        job.item = std::move(g_weapQueue.front());
+        g_weapQueue.pop_front();
+    }
+    const auto& item = job.item;
+    const auto finish = [&](const char* zh, const char* en) {
+        overlay::toast((item.zh ? zh : en) + item.label);
+        job = {};
+    };
+    if (p != item.owner || !p.valid() || !N::DOES_ENTITY_EXIST(p) || N::IS_PLAYER_SWITCH_IN_PROGRESS()) {
+        g_weapQueue.clear();
+        return finish("角色已切换，已中止武器队列: ", "Character changed. Queue cancelled: ");
+    }
+    if (job.equipping) {
+        if (currentWeapon(p) == item.hash) {
+            finish("已装备: ", "Equipped: ");
+        } else if (now >= job.deadline) {
+            finish("已持有，未能装备: ", "Owned but not equipped: ");
         }
-        submitWeaponRequestInternal(p, item.hash, item.ammoQty);
-        overlay::toast((item.zh ? "已装备并补弹: " : "Equipped & refilled: ") + item.label);
         return;
     }
-
-    if (!submitWeaponRequestInternal(p, item.hash, item.ammoQty)) {
-        overlay::toast((item.zh ? "刷出武器被游戏拒绝: " : "Weapon request rejected: ") + item.label);
-        return;
+    if (waiting) return;
+    if (N::IS_PED_CARRYING_WEAPON(p, item.hash) || (!item.autoEquip && hasWeapon(p, item.hash))) {
+        fillAmmo(p, item.hash, item.ammoQty);
+        if (!item.autoEquip) return finish("已持有: ", "Owned: ");
+        N::SET_CURRENT_PED_WEAPON(p, item.hash, TRUE, 0, FALSE, FALSE, 0);
+        job.equipping = true;
+        job.deadline = now + 1200;
+    } else if (!job.deadline) {
+        if (!spawn::startWeaponGrant(p, item.hash))
+            return finish("无法提交武器请求: ", "Weapon request failed: ");
+        job.deadline = now + 5000;
+    } else if (now >= job.deadline) {
+        if (hasWeapon(p, item.hash)) return finish("已持有，未能装备: ", "Owned but not equipped: ");
+        finish("未确认入库，请检查武器栏空间: ", "Not acquired. Check free weapon slots: ");
     }
-
-    g_pendingWeap.active       = true;
-    g_pendingWeap.ped          = p;
-    g_pendingWeap.hash         = item.hash;
-    g_pendingWeap.ammoQty      = item.ammoQty;
-    g_pendingWeap.label        = item.label;
-    g_pendingWeap.autoEquip    = item.autoEquip;
-    g_pendingWeap.alreadyOwned = false;
-    g_pendingWeap.zh           = item.zh;
-    g_pendingWeap.deadline     = GetTickCount64() + 5000;
-    core::log("progress: submitted weapon 0x%08X (%s) ammo=%u", item.hash, item.label.c_str(), item.ammoQty);
 }
 
 }  // namespace
@@ -367,12 +316,11 @@ struct PedAttrState {
     int32_t maxRank    = 0;
     int32_t tableMax   = 0;
     int32_t points     = 0;
-    bool    uncapped   = false;
 };
 
-int g_knownMaxRank[kAttrCount] = {-1, -1, -1, -1, -1};
+int g_knownMaxRank[kAttrCount] = {100, 100, 100, 100, 100};
 
-__attribute__((noinline)) PedAttrState inspectPedAttrSafe(Ped p, int pedAttrIdx, bool uncapMaxRank) {
+__attribute__((noinline)) PedAttrState inspectPedAttrSafe(Ped p, int pedAttrIdx) {
     PedAttrState st{};
     if (!g_gameBase || core::gameBuild() != kKnownBuild || !p.valid() || pedAttrIdx < 0 || pedAttrIdx >= 37) {
         return st;
@@ -408,12 +356,8 @@ __attribute__((noinline)) PedAttrState inspectPedAttrSafe(Ped p, int pedAttrIdx,
                 }
             }
 
-            if (uncapMaxRank && tblMax > maxR && isWritable(attr + 0x28, 4)) {
-                memcpy(reinterpret_cast<void*>(attr + 0x28), &tblMax, 4);
-                st.uncapped = true;
-            }
-
-            st.valid     = true;
+            st.valid = baseR >= 0 && baseR <= 1000 && std::abs(int64_t(bonusR)) <= 1000 &&
+                       maxR >= 0 && maxR <= 1000 && tblMax > 0 && tblMax <= 1000;
             st.baseRank  = baseR;
             st.bonusRank = bonusR;
             st.maxRank   = maxR;
@@ -429,56 +373,57 @@ __attribute__((noinline)) PedAttrState inspectPedAttrSafe(Ped p, int pedAttrIdx,
 }
 
 bool isFitnessAvailable() {
-    return core::nativeExists(kNatAttrRankSet) && core::nativeExists(kNatStatIdSetInt);
+    return core::gameBuild() == kKnownBuild && core::nativeExists(kNatCharacterId) &&
+           core::nativeExists(kNatCharacterRank) && core::nativeExists(kNatAttrRankSet);
 }
 
+namespace {
+
+bool activeLead(Ped p, int character) {
+    if (!p.valid() || !N::DOES_ENTITY_EXIST(p)) return false;
+    const auto record = N::VI_GET_PLAYER_CHARACTER_HASH(N::GET_PLAYER_INDEX());
+    return record ? record == kFitnessRecords[character] : N::GET_ENTITY_MODEL(p) == kCharModels[character];
+}
+
+bool validRank(int rank) { return rank >= 0 && rank <= 1000; }
+
+void syncRankStat(int character, int attrSlot, int rank, const PedAttrState& live) {
+    // Gym levels are a separate progression system, not character ranks.
+    if (!kAttrItems[attrSlot]) return;
+    auto sync = [&](Hash kind, int value) {
+        alignas(16) StatId id{kind, kAttrItems[attrSlot], kCharScopes[character], -1};
+        Any key = reinterpret_cast<Any>(&id);
+        if (N::VI_STAT_ID_IS_VALID(key)) N::VI_STAT_ID_SET_INT(key, value);
+    };
+    sync(kStatKinds[0], rank);
+    if (live.valid && live.points >= 0) sync(kStatKinds[1], live.points);
+}
+
+}  // namespace
+
 FitnessInfo getFitnessInfo(int character, int attrSlot) {
-    FitnessInfo info{};
-    if (character < 0 || character > 1 || attrSlot < 0 || attrSlot >= kAttrCount) return info;
-
-    int pedAttr = kPedAttrIdx[attrSlot];
-    Ped p = N::PLAYER_PED_ID();
-    bool isActiveChar = p.valid() && (N::GET_ENTITY_MODEL(p) == kCharModels[character]);
-
-    if (isActiveChar) {
-        PedAttrState st = inspectPedAttrSafe(p, pedAttr, false);
-        if (st.valid && st.tableMax > 0) {
-            g_knownMaxRank[attrSlot] = st.tableMax;
-            info.rank    = std::max(0, st.baseRank + st.bonusRank);
-            info.maxRank = st.tableMax;
-            info.pct     = std::clamp(static_cast<int>(std::lround((info.rank * 100.0) / st.tableMax)), 0, 100);
-            return info;
-        }
-        if (core::nativeExists(kNatAttrRankGet)) {
-            int live = N::GET_ATTRIBUTE_RANK(p, pedAttr);
-            if (live >= 0) {
-                int maxR = (g_knownMaxRank[attrSlot] > 0) ? g_knownMaxRank[attrSlot] : 10;
-                info.rank    = live;
-                info.maxRank = maxR;
-                info.pct     = std::clamp(static_cast<int>(std::lround((live * 100.0) / maxR)), 0, 100);
-                return info;
-            }
+    if (!isFitnessAvailable() || character < 0 || character > 1 || attrSlot < 0 || attrSlot >= kAttrCount ||
+        N::IS_PLAYER_SWITCH_IN_PROGRESS()) return {};
+    const int attr = kPedAttrIdx[attrSlot];
+    const Ped p = N::PLAYER_PED_ID();
+    int rank = -1;
+    if (activeLead(p, character)) {
+        const auto live = inspectPedAttrSafe(p, attr);
+        if (live.valid) {
+            g_knownMaxRank[attrSlot] = live.tableMax;
+            rank = std::max(0, live.baseRank + live.bonusRank);
+        } else if (core::nativeExists(kNatAttrRankGet)) {
+            rank = N::GET_ATTRIBUTE_RANK(p, attr);
         }
     }
-
-    if (core::nativeExists(kNatStatIdGetInt)) {
-        int val = -1;
-        bool got = false;
-        if (kAttrItems[attrSlot] != 0) {
-            StatId id{kStatKinds[0], kAttrItems[attrSlot], kCharScopes[character], -1};
-            got = (N::VI_STAT_ID_GET_INT(reinterpret_cast<Any>(&id), reinterpret_cast<Any>(&val)) != 0 && val >= 0);
-        } else if (kGymItems[attrSlot] != 0) {
-            StatId id{kStatKindCurrentLvl, kGymItems[attrSlot], kCharScopes[character], -1};
-            got = (N::VI_STAT_ID_GET_INT(reinterpret_cast<Any>(&id), reinterpret_cast<Any>(&val)) != 0 && val >= 0);
-        }
-        if (got) {
-            int maxR = (g_knownMaxRank[attrSlot] > 0) ? g_knownMaxRank[attrSlot] : 10;
-            info.rank    = val;
-            info.maxRank = maxR;
-            info.pct     = std::clamp(static_cast<int>(std::lround((val * 100.0) / maxR)), 0, 100);
-        }
+    if (!validRank(rank)) {
+        const int id = N::VI_GET_CHARACTER_ID(kFitnessRecords[character]);
+        if (id < 0) return {};
+        rank = N::VI_GET_CHAR_ATTRIBUTE_RANK(id, attr);
     }
-    return info;
+    if (!validRank(rank)) return {};
+    const int maxRank = g_knownMaxRank[attrSlot];
+    return {rank, maxRank, std::clamp(int(std::lround(rank * 100.0 / maxRank)), 0, 100)};
 }
 
 int getFitnessRank(int character, int attrSlot) {
@@ -486,74 +431,41 @@ int getFitnessRank(int character, int attrSlot) {
 }
 
 std::string setFitnessRank(int character, int attrSlot, int pct, bool zh) {
-    if (!isFitnessAvailable()) return zh ? "健身/属性原生接口未就绪" : "Fitness natives unavailable";
-    if (character < 0 || character > 1 || attrSlot < 0 || attrSlot >= kAttrCount) {
+    if (!isFitnessAvailable()) return zh ? "健身属性接口未就绪" : "Fitness natives unavailable";
+    if (character < 0 || character > 1 || attrSlot < 0 || attrSlot >= kAttrCount)
         return zh ? "参数无效" : "Invalid argument";
+    const Ped p = N::PLAYER_PED_ID();
+    if (!p.valid() || N::IS_PLAYER_SWITCH_IN_PROGRESS()) return zh ? "主角未就绪" : "Character not ready";
+    const int id = N::VI_GET_CHARACTER_ID(kFitnessRecords[character]);
+    const int attr = kPedAttrIdx[attrSlot];
+    if (id < 0 || !validRank(N::VI_GET_CHAR_ATTRIBUTE_RANK(id, attr)))
+        return zh ? "无法读取目标角色的属性" : "Character attribute unavailable";
+    const bool active = activeLead(p, character);
+    if (active) {
+        const auto before = inspectPedAttrSafe(p, attr);
+        if (before.valid) g_knownMaxRank[attrSlot] = before.tableMax;
     }
-    pct = std::clamp(pct, 0, 100);
-
-    int pedAttr = kPedAttrIdx[attrSlot];
-    Ped p = N::PLAYER_PED_ID();
-    bool isActiveChar = p.valid() && (N::GET_ENTITY_MODEL(p) == kCharModels[character]);
-
-    PedAttrState before{};
-    if (isActiveChar) {
-        before = inspectPedAttrSafe(p, pedAttr, true);
-        if (before.valid && before.tableMax > 0) {
-            g_knownMaxRank[attrSlot] = before.tableMax;
-        }
-    }
-
-    int effectiveMax = (before.valid && before.tableMax > 0)
-                           ? before.tableMax
-                           : (g_knownMaxRank[attrSlot] > 0 ? g_knownMaxRank[attrSlot] : 100);
-    int targetRank = static_cast<int>(std::lround((pct / 100.0) * effectiveMax));
-
-    // Update character attribute manager (persists across switches & notifies active ped)
-    N::VI_SET_CHAR_ATTRIBUTE_RANK(kCharKeys[character], pedAttr, targetRank);
-
-    // Directly update live ped base rank (uncapped above if story/gym cap was lower than rank table)
-    if (isActiveChar && core::nativeExists(kNatAttrBaseRankSet)) {
-        N::SET_ATTRIBUTE_BASE_RANK(p, pedAttr, targetRank);
-    }
-
-    PedAttrState after{};
-    if (isActiveChar) {
-        after = inspectPedAttrSafe(p, pedAttr, false);
-    }
-    int finalRank   = after.valid ? (after.baseRank + after.bonusRank) : targetRank;
-    int finalPoints = after.valid ? after.points : targetRank;
-
-    // Sync telemetry / pause-menu stat entries
-    bool statOk = true;
-    if (kAttrItems[attrSlot] != 0) {
-        StatId rankId{kStatKinds[0], kAttrItems[attrSlot], kCharScopes[character], -1};
-        StatId ptsId{kStatKinds[1], kAttrItems[attrSlot], kCharScopes[character], -1};
-        if (!N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&rankId), finalRank)) statOk = false;
-        if (!N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&ptsId), finalPoints)) statOk = false;
-    }
-
-    bool gymOk = true;
-    if (kGymItems[attrSlot] != 0) {
-        StatId gymId{kStatKindCurrentLvl, kGymItems[attrSlot], kCharScopes[character], -1};
-        gymOk = (N::VI_STAT_ID_SET_INT(reinterpret_cast<Any>(&gymId), finalRank) != 0);
-    }
-
-    if (isActiveChar) {
+    const int target = int(std::lround(std::clamp(pct, 0, 100) * g_knownMaxRank[attrSlot] / 100.0));
+    N::VI_SET_CHAR_ATTRIBUTE_RANK(id, attr, target);
+    if (active && core::nativeExists(kNatAttrBaseRankSet)) N::SET_ATTRIBUTE_BASE_RANK(p, attr, target);
+    const int recorded = N::VI_GET_CHAR_ATTRIBUTE_RANK(id, attr);
+    const auto live = active ? inspectPedAttrSafe(p, attr) : PedAttrState{};
+    int observed = recorded;
+    if (live.valid) observed = live.baseRank;
+    else if (active && core::nativeExists(kNatAttrRankGet)) observed = N::GET_ATTRIBUTE_RANK(p, attr);
+    core::log("progress: character=%d attribute=%d target=%d stored=%d live=%d",
+              character, attr, target, recorded, observed);
+    if (recorded != target || observed != target)
+        return zh ? "游戏未确认目标属性，请检查当前等级" : "Rank unconfirmed. Check the current value.";
+    syncRankStat(character, attrSlot, recorded, live);
+    if (active) {
         int maxHp = N::GET_ENTITY_MAX_HEALTH(p, FALSE);
         if (maxHp > 0) N::SET_ENTITY_HEALTH(p, maxHp, Entity{}, FALSE, FALSE);
         for (int i = 0; i < 6; ++i) {
-            float vmax = N::VI_GET_PED_VITAL_MAX(p, i);
-            if (vmax > 0.0f) N::VI_SET_PED_VITAL(p, vmax, i);
+            const float maximum = N::VI_GET_PED_VITAL_MAX(p, i);
+            if (maximum > 0.0f) N::VI_SET_PED_VITAL(p, maximum, i);
         }
     }
-
-    core::log("progress: setFitnessRank char=%d slot=%d pedAttr=%d pct=%d target=%d active=%d "
-              "before=(%d+%d max=%d tbl=%d uncap=%d) after=(%d+%d pts=%d) statOk=%d gymOk=%d",
-              character, attrSlot, pedAttr, pct, targetRank, isActiveChar ? 1 : 0,
-              before.baseRank, before.bonusRank, before.maxRank, before.tableMax, before.uncapped ? 1 : 0,
-              after.baseRank, after.bonusRank, after.points,
-              statOk ? 1 : 0, gymOk ? 1 : 0);
     return "";
 }
 
@@ -569,36 +481,34 @@ std::string setAllFitnessRanks(int character, const int pcts[kAttrCount], bool z
 }
 
 bool isCriminalProfileAvailable() {
-    return core::nativeExists(kNatCrimScore) &&
-           core::nativeExists(kNatCrimLevel) &&
-           core::nativeExists(kNatCrimState) &&
-           core::nativeExists(kNatCrimReset) &&
-           core::nativeExists(kNatCrimTransition);
+    return core::nativeExists(kNatCrimScore) && core::nativeExists(kNatCrimLevel) &&
+           core::nativeExists(kNatCrimState) && core::nativeExists(kNatCrimReset);
 }
 
 int getCriminalProfileLevel(int character) {
     if (!isCriminalProfileAvailable() || character < 0 || character > 1) return -1;
-    return mapCriminalEnum(N::VI_GET_CRIMINAL_PROFILE_LEVEL(kCharKeys[character]));
+    const Hash key = kCharKeys[character];
+    if (N::VI_GET_CRIMINAL_PROFILE_STATE(key) == 3) return kIrredeemable;
+    return mapCriminalEnum(N::VI_GET_CRIMINAL_PROFILE_LEVEL(key));
 }
 
 std::string setCriminalProfileLevel(int character, int targetLevel, bool zh) {
     if (!isCriminalProfileAvailable()) return zh ? "犯罪侧写接口未就绪" : "Criminal profile natives unavailable";
-    if (character < 0 || character > 1 || targetLevel < 0 || targetLevel > 3) {
+    if (character < 0 || character > 1 || targetLevel < 0 || targetLevel >= kProfileCount)
         return zh ? "参数无效" : "Invalid argument";
+    if (!N::PLAYER_PED_ID().valid() || N::IS_PLAYER_SWITCH_IN_PROGRESS())
+        return zh ? "主角未就绪" : "Character not ready";
+    const Hash key = kCharKeys[character];
+    // Irredeemable overrides the score band until the condition is cleared.
+    if (targetLevel == kIrredeemable) {
+        N::VI_RESET_CRIMINAL_PROFILE_STATE(key, 3);
+    } else {
+        constexpr float scores[] = {0.0f, -26.0f, -56.0f, -85.0f};
+        if (N::VI_GET_CRIMINAL_PROFILE_STATE(key) != 0) N::VI_RESET_CRIMINAL_PROFILE_STATE(key, 0);
+        N::VI_SET_CRIMINAL_PROFILE_SCORE(key, scores[targetLevel]);
     }
-    auto& task = g_crimTasks[character];
-    if (task.active) {
-        return zh ? "上一项犯罪侧写切换正在进行中，请稍候" : "Criminal profile transition already in progress";
-    }
-    ULONGLONG now = GetTickCount64();
-    task.active   = true;
-    task.target   = targetLevel;
-    task.steps    = 0;
-    task.fallback = false;
-    task.zh       = zh;
-    task.started  = now;
-    task.due      = now;
-    core::log("progress: started criminal profile transition char=%d target=%d", character, targetLevel);
+    if (getCriminalProfileLevel(character) != targetLevel)
+        return zh ? "游戏未确认犯罪侧写变更" : "Criminal profile change unconfirmed";
     return "";
 }
 
@@ -613,7 +523,7 @@ bool isRelationshipAvailable() {
 float getRelationshipPoints() {
     if (!core::nativeExists(kNatRelGet)) return -1.0f;
     float v = N::VI_GET_RELATIONSHIP_POINTS();
-    return std::isfinite(v) ? v : -1.0f;
+    return std::isfinite(v) && v >= 0.0f && v <= 100.0f ? v : -1.0f;
 }
 
 std::string setRelationshipPoints(int points, bool zh) {
@@ -631,6 +541,9 @@ std::string setRelationshipPoints(int points, bool zh) {
         return zh ? "读取伴侣关系边界失败" : "Failed reading relationship bounds";
     }
 
+    if (low < 0 || high > 100 || low > high || blocked > 1)
+        return zh ? "亲密度范围异常，已取消调整" : "Invalid relationship bounds";
+    g_relTask = {};
     if (!applyRelationshipPointsSafe(obj, points, high, low, blocked)) {
         core::log("progress: setRelationshipPoints faulted (0x%08lX)", t_fault);
         return zh ? "写入亲密度时发生异常" : "Fault while setting relationship";
@@ -646,37 +559,37 @@ std::string setRelationshipPoints(int points, bool zh) {
 }
 
 bool isWeaponSpawnerAvailable() {
-    return core::gameBuild() == kKnownBuild &&
-           g_gameBase != nullptr &&
-           core::nativeExists(kNatHasWeapon) &&
-           core::nativeExists(kNatIsWeaponValid) &&
-           core::nativeExists(kNatSetCurrWeapon) &&
-           isExecutableRva(kRvaResolvePed) &&
-           isExecutableRva(kRvaGetInventory) &&
-           isExecutableRva(kRvaSubmitWeaponReq);
+    return core::gameBuild() == kKnownBuild && core::nativeExists(kNatHasWeapon) &&
+           core::nativeExists(kNatIsWeaponValid) && core::nativeExists(kNatSetCurrWeapon) &&
+           core::nativeExists(0xF6B90B9A3B4F8493ull);
 }
 
 bool ownsWeapon(uint32_t weaponHash) {
-    if (!core::nativeExists(kNatHasWeapon)) return false;
     Ped p = N::PLAYER_PED_ID();
-    if (!p.valid()) return false;
-    return N::HAS_PED_GOT_WEAPON(p, weaponHash, 0, FALSE) != 0;
+    return p.valid() && hasWeapon(p, weaponHash);
 }
 
 std::string requestWeapon(uint32_t weaponHash, uint32_t ammoQty, const std::string& label,
                           bool autoEquip, bool zh) {
     if (!isWeaponSpawnerAvailable()) return zh ? "刷武器模块未就绪" : "Weapon spawner unavailable";
-    g_weapQueue.push_back({weaponHash, ammoQty, label, autoEquip, zh});
-    startNextQueuedWeapon();
+    Ped p = N::PLAYER_PED_ID();
+    if (!p.valid() || N::IS_PLAYER_SWITCH_IN_PROGRESS()) return zh ? "主角未就绪" : "Character not ready";
+    if (!N::IS_WEAPON_VALID(weaponHash)) return zh ? "当前版本不支持该武器" : "Weapon unavailable";
+    auto same = [&](const WeaponQueueItem& other) { return p == other.owner && weaponHash == other.hash; };
+    if ((g_pendingWeap.deadline && same(g_pendingWeap.item)) ||
+        std::any_of(g_weapQueue.begin(), g_weapQueue.end(), same)) return "";
+    g_weapQueue.push_back({p, weaponHash, ammoQty, label, autoEquip, zh});
     return "";
 }
 
 std::string refillCurrentWeaponAmmo(bool zh) {
     Ped p = N::PLAYER_PED_ID();
     if (!p.valid()) return zh ? "玩家角色未就绪" : "Player ped not ready";
-    if (!N::REFILL_AMMO_IN_CURRENT_PED_WEAPON(p)) {
-        return zh ? "补弹失败，请先手持武器" : "Refill failed — equip a weapon first";
-    }
+    const auto weapon = currentWeapon(p);
+    if (!weapon || !N::GET_PED_AMMO_TYPE_FROM_WEAPON(p, weapon))
+        return zh ? "请先装备可补弹的武器" : "Equip a weapon that uses ammo";
+    if (!fillAmmo(p, weapon, 0, true))
+        return zh ? "未能确认弹药补充" : "Ammo refill unconfirmed";
     return "";
 }
 
@@ -930,6 +843,7 @@ bool isWardrobeGrantAvailable() {
 
 WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
     WardrobeGrantResult res{};
+    res.unsupported = std::max(0, count);
     if (!isWardrobeGrantAvailable() || !items || count <= 0) return res;
 
     Ped p = N::PLAYER_PED_ID();
@@ -963,8 +877,8 @@ WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
     uint16_t childCnt = 0;
     uintptr_t childArr = 0;
     if (!safeRead(wardrobeNode + 0x20, guidLo) || !safeRead(wardrobeNode + 0x28, guidHi)) return res;
-    safeRead(wardrobeNode + 0x10, childCnt);
-    safeRead(wardrobeNode + 0x08, childArr);
+    if ((!guidLo && !guidHi) || !safeRead(wardrobeNode + 0x10, childCnt) || childCnt > 2048 ||
+        !safeRead(wardrobeNode + 0x08, childArr) || (childCnt && !childArr)) return res;
 
     // Collect already-owned garments & calibrate slot lookup from an existing owned piece
     std::unordered_set<uint32_t> owned;
@@ -1001,18 +915,28 @@ WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
         calibrateGarmentSlotLookup(calibItem, calibSlot);
     }
 
-    // Deduplicate across the session per protagonist so rapid outfit switches never
-    // spam duplicate InvAddItem transactions into the game's inventory queue.
-    static std::unordered_set<uint32_t> s_sessionGranted[3];
-    uint64_t model = N::GET_ENTITY_MODEL(p);
-    int charSlot = (model == kCharModels[0]) ? 0 : ((model == kCharModels[1]) ? 1 : 2);
-    auto& sessionOwned = s_sessionGranted[charSlot];
-
+    // Suppress duplicate submissions briefly, then trust the live wardrobe.
+    static std::unordered_map<Hash, ULONGLONG> pending;
+    static Ped owner{};
+    const auto now = GetTickCount64();
+    if (owner != p) {
+        owner = p;
+        pending.clear();
+    }
+    std::erase_if(pending, [&](const auto& entry) { return now >= entry.second || owned.count(entry.first); });
+    res.unsupported = 0;
     for (int i = 0; i < count; ++i) {
-        uint32_t item = items[i];
-        if (!item) continue;
-        if (owned.count(item) || sessionOwned.count(item)) {
-            res.alreadyOwned++;
+        const Hash item = items[i];
+        if (!item) {
+            ++res.unsupported;
+            continue;
+        }
+        if (owned.count(item)) {
+            ++res.alreadyOwned;
+            continue;
+        }
+        if (pending.count(item)) {
+            ++res.pending;
             continue;
         }
         uint32_t slot = resolveGarmentSlotHash(item);
@@ -1023,10 +947,9 @@ WardrobeGrantResult grantWardrobeGarments(const uint32_t* items, int count) {
             ok = submitWardrobeItemSafe(invPtr, guidLo, guidHi, item, 0, invalidTx, txId);
         }
         if (ok) {
-            res.granted++;
-            owned.insert(item);
-            sessionOwned.insert(item);
-            core::log("wardrobe: granted item=0x%08X slot=0x%08X -> tx=0x%08X", item, slot, txId);
+            ++res.submitted;
+            pending[item] = now + 3000;
+            core::log("wardrobe: submitted item=0x%08X slot=0x%08X -> tx=0x%08X", item, slot, txId);
         } else {
             res.unsupported++;
             core::log("wardrobe: skipped/rejected item=0x%08X slot=0x%08X", item, slot);
@@ -1045,15 +968,16 @@ void tick() {
         int grade = task.points < 21 ? 0 : (task.points < 61 ? 1 : (task.points < 86 ? 2 : 3));
         uintptr_t obj = getRelationshipObject();
         bool ok = false;
-        if (obj && obj == task.owner && isWritable(obj + 0x191, 1)) {
+        if (obj && obj == task.owner && isWritable(obj + 0x191, 1) &&
+            std::abs(getRelationshipPoints() - task.points) < 0.5f) {
             uint8_t blocked = 0;
-            if (safeRead(obj + 0x191, blocked)) {
+            if (safeRead(obj + 0x191, blocked) && blocked <= 1) {
                 ok = applyRelationshipGradeSafe(obj, grade, blocked);
             }
         }
         float actual = getRelationshipPoints();
         char buf[96];
-        if (ok && actual >= 0.0f) {
+        if (ok && std::abs(actual - task.points) < 0.5f) {
             snprintf(buf, sizeof(buf), "%s%.0f (Lv.%d)",
                      task.zh ? "亲密度已同步: " : "Relationship synced: ", actual, grade);
         } else {
@@ -1063,57 +987,7 @@ void tick() {
         overlay::toast(buf);
     }
 
-    // 2. Criminal profile staged transitions
-    for (int ch = 0; ch < 2; ++ch) {
-        auto& task = g_crimTasks[ch];
-        if (!task.active || now < task.due) continue;
-        int raw = N::VI_GET_CRIMINAL_PROFILE_LEVEL(kCharKeys[ch]);
-        int mapped = mapCriminalEnum(raw);
-        if (mapped == task.target) {
-            task.active = false;
-            overlay::toast(task.zh ? "犯罪侧写等级已更新" : "Criminal profile updated");
-        } else if (mapped < 0 || task.fallback || (now - task.started) > 20000) {
-            task.active = false;
-            core::log("progress: criminal profile unconfirmed char=%d target=%d raw=%d", ch, task.target, raw);
-            overlay::toast(task.zh ? "犯罪侧写更新未确认" : "Criminal profile update unconfirmed");
-        } else if (task.steps >= 6) {
-            static constexpr float kScores[4] = {0.0f, -26.0f, -56.0f, -85.0f};
-            N::VI_SET_CRIMINAL_PROFILE_SCORE(kCharKeys[ch], kScores[task.target]);
-            task.fallback = true;
-            task.due      = now + 1500;
-        } else {
-            if (N::VI_GET_CRIMINAL_PROFILE_STATE(kCharKeys[ch]) == 3) {
-                N::VI_RESET_CRIMINAL_PROFILE_STATE(kCharKeys[ch], 0);
-            }
-            uint32_t action = (mapped > task.target) ? 0xA03E7082u : (raw == 4 ? 0x6D9937B9u : 0x5BF31C91u);
-            N::VI_TRIGGER_CRIMINAL_PROFILE_EVENT(kCharKeys[ch], action, Vector3{});
-            task.steps++;
-            task.due = now + 1500;
-        }
-    }
-
-    // 3. Pending weapon acquisition confirmation & queue drain
-    if (g_pendingWeap.active) {
-        Ped p = N::PLAYER_PED_ID();
-        if (!p.valid() || p != g_pendingWeap.ped || !N::DOES_ENTITY_EXIST(p)) {
-            g_pendingWeap.active = false;
-            overlay::toast(g_pendingWeap.zh ? "角色已切换，武器获取中断" : "Character changed; weapon request stopped");
-        } else if (N::HAS_PED_GOT_WEAPON(p, g_pendingWeap.hash, 0, FALSE)) {
-            if (g_pendingWeap.autoEquip) {
-                N::SET_CURRENT_PED_WEAPON(p, g_pendingWeap.hash, TRUE, 0, FALSE, FALSE, 4);
-                N::REFILL_AMMO_IN_CURRENT_PED_WEAPON(p);
-            }
-            overlay::toast((g_pendingWeap.zh ? "已刷出武器: " : "Weapon acquired: ") + g_pendingWeap.label);
-            g_pendingWeap.active = false;
-        } else if (now >= g_pendingWeap.deadline) {
-            core::log("progress: weapon 0x%08X (%s) timed out", g_pendingWeap.hash, g_pendingWeap.label.c_str());
-            overlay::toast((g_pendingWeap.zh ? "武器入库等待超时: " : "Weapon timed out: ") + g_pendingWeap.label);
-            g_pendingWeap.active = false;
-        }
-    }
-    if (!g_pendingWeap.active && !g_weapQueue.empty()) {
-        startNextQueuedWeapon();
-    }
+    tickWeapons(now);
 }
 
 }  // namespace progress

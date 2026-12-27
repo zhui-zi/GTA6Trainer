@@ -4,28 +4,22 @@
 
 namespace cash {
 
-// Resolve script_call / young_space / old_space patterns in game image.
+inline constexpr int64_t kLimit = 20000;
+
+struct Result {
+    bool finished = false;
+    bool automatic = false;
+    int64_t before = -1;
+    int64_t expected = -1;
+    int64_t actual = -1;
+};
+
 void init(uint8_t* gameBase);
-
-// Read player's carried cash via inventory natives (-1 if unavailable).
 int64_t getCash();
+bool canRefill();
 
-// Execute GTA VI's built-in story cash cheat (+$250,000 up to carried cash cap).
-// Returns empty string on success, or a diagnostic message on failure.
-std::string addStoryCash();
-
-// Add an exact amount of carried cash via PedInventory AddItem transaction.
-// Returns empty string on success, or a diagnostic message on failure.
-std::string addCash(int64_t amount);
-
-// Remove an exact amount of carried cash via PedInventory RemoveItemByHash transaction.
-// Clamps to current cash if amount exceeds it. Returns empty string on success.
-std::string removeCash(int64_t amount);
-
-// True if engine patterns resolved and story cash cheat is ready.
-bool isAvailable();
-
-// True if direct inventory cash add/remove is available on this build.
-bool isDirectAvailable();
+// An empty error means the transaction was accepted. Only tick confirms its balance.
+std::string request(int64_t delta, bool zh, bool automatic = false);
+Result tick();
 
 }  // namespace cash

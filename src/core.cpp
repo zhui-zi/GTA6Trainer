@@ -749,7 +749,7 @@ void start(HMODULE) {
     std::wstring prevPath = g_dataDir + L"\\GTA6Trainer.prev.log";
     MoveFileExW(logPath.c_str(), prevPath.c_str(), MOVEFILE_REPLACE_EXISTING);
     g_logFile = _wfopen(logPath.c_str(), L"w");
-    log("GTA6Trainer v1.0.0 starting (XSEmuLauncher plugin)");
+    log("GTA6Trainer starting (XSEmuLauncher plugin)");
     g_running.store(true);
     HANDLE t = CreateThread(nullptr, 0, initThread, nullptr, 0, nullptr);
     if (t) CloseHandle(t);

@@ -32,9 +32,11 @@ int         getFitnessRank(int character, int attrSlot);  // returns 0..100 pct,
 std::string setFitnessRank(int character, int attrSlot, int pct, bool zh);
 std::string setAllFitnessRanks(int character, const int pcts[kAttrCount], bool zh);
 
-// Criminal Profile (levels 0..3: 0=Professional, 1=Hardened, 2=Violent, 3=Psycho)
+// The four score bands and the Irredeemable condition.
+constexpr int kIrredeemable = 4;
+constexpr int kProfileCount = kIrredeemable + 1;
 bool isCriminalProfileAvailable();
-int  getCriminalProfileLevel(int character);  // returns 0..3, or -1 if unavailable
+int  getCriminalProfileLevel(int character);
 std::string setCriminalProfileLevel(int character, int targetLevel, bool zh);
 
 // Relationship / Intimacy (0..100)
@@ -51,7 +53,8 @@ std::string refillCurrentWeaponAmmo(bool zh);
 
 // Wardrobe / Permanent Clothing Ownership
 struct WardrobeGrantResult {
-    int granted      = 0;
+    int submitted    = 0;
+    int pending      = 0;
     int alreadyOwned = 0;
     int unsupported  = 0;
 };

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <iterator>
 
 struct WeaponModel {
     uint32_t    hash;
@@ -13,9 +14,12 @@ struct WeaponCategory {
     const char*        en;
     const WeaponModel* weapons;
     int                count;
+
+    template <std::size_t N>
+    constexpr WeaponCategory(const char* zh, const char* en, const WeaponModel (&entries)[N])
+        : zh(zh), en(en), weapons(entries), count(static_cast<int>(N)) {}
 };
 
-// Verified GTA VI (build 1.0.2.1) weapon keys across 14 categories (106 items).
 inline constexpr WeaponModel kWeapPistols[] = {
     {0x63701876u, "公爵 1922 手枪",         "Duke 1922",            250},
     {0x29EB8AE0u, "费尔维尤 .50 重型手枪",  "Fairview Kalinga .50", 200},
@@ -138,6 +142,12 @@ inline constexpr WeaponModel kWeapMelee[] = {
     {0x25DCBACCu, "台球杆",                 "Pool Cue",             1},
     {0xFB1F3128u, "铁锹",                   "Shovel",               1},
     {0x44B3E022u, "方铲",                   "Spade",                1},
+    {0x3BB4EDF6u, "羊角锤",                  "Claw Hammer",              1},
+    {0x573FE73Au, "羊角锤 2",                "Claw Hammer #2",           1},
+    {0x2ADA4BA0u, "管钳",                    "Pipe Wrench",              1},
+    {0x57DF654Fu, "铁铲 2",                  "Shovel #2",                1},
+    {0xCD41EFD4u, "铁铲 3",                  "Shovel #3",                1},
+    {0x535741A4u, "扳手",                    "Wrench",                   1},
 };
 
 inline constexpr WeaponModel kWeapSports[] = {
@@ -162,24 +172,53 @@ inline constexpr WeaponModel kWeapTools[] = {
     {0xCCCA787Du, "钓鱼竿",                 "Fishing Rod",          1},
     {0xA2FB1CAEu, "汽油桶",                 "Gas Can",              100},
     {0xD17E2826u, "金属探测器",             "Metal Detector",       1},
+    {0xA120AF7Bu, "双筒望远镜 2",            "Binoculars #2",            1},
+};
+
+inline constexpr WeaponModel kWeapStory[] = {
+    {0xA13BCF8Eu, "突击步枪 (剧情)",         "Assault Rifle (Story Version)", 180},
+    {0x5DDF8E20u, "豪纳斯 H-AT (剧情)",      "Hauners H-AT (Story Version)", 3},
+    {0x7F0243FEu, "手枪 (剧情)",             "Pistol (Story Version)",   90},
+    {0xE33BF980u, "霰弹枪 (剧情)",           "Shotgun (Story Version)",  32},
+};
+
+inline constexpr WeaponModel kWeapHidden[] = {
+    {0x117C38E9u, "徒手变体 1",              "Unarmed Variant 1",        1},
+    {0x36570765u, "徒手变体 2",              "Unarmed Variant 2",        1},
+    {0x49D27B05u, "徒手变体 3",              "Unarmed Variant 3",        1},
+    {0x51F46B13u, "徒手变体 4",              "Unarmed Variant 4",        1},
+    {0x7CE5574Eu, "徒手变体 5",              "Unarmed Variant 5",        1},
+    {0xAA9A07A0u, "徒手变体 6",              "Unarmed Variant 6",        1},
+    {0xCA18897Au, "徒手变体 7",              "Unarmed Variant 7",        1},
+    {0xD09C7B82u, "徒手变体 8",              "Unarmed Variant 8",        1},
+    {0xE55C5763u, "徒手变体 9",              "Unarmed Variant 9",        1},
+    {0xE7A06CE9u, "徒手变体 10",             "Unarmed Variant 10",       1},
+    {0xED1CDFF9u, "徒手变体 11",             "Unarmed Variant 11",       1},
+    {0xF0C8AEDAu, "徒手变体 12",             "Unarmed Variant 12",       1},
+    {0x7834603Fu, "未命名投掷物",            "Unnamed Throwable",        1},
 };
 
 inline constexpr WeaponCategory kWeaponCategories[] = {
-    {"手枪",             "Pistols",              kWeapPistols,    8},
-    {"左轮手枪",         "Revolvers",            kWeapRevolvers,  5},
-    {"冲锋枪",           "SMGs",                 kWeapSmgs,       8},
-    {"霰弹枪",           "Shotguns",             kWeapShotguns,  11},
-    {"突击步枪",         "Assault Rifles",       kWeapRifles,     6},
-    {"卡宾 / 精准步枪",  "Carbines & DMRs",      kWeapCarbines,   5},
-    {"狙击步枪",         "Sniper Rifles",        kWeapSnipers,    5},
-    {"轻机枪",           "LMGs",                 kWeapLmgs,       2},
-    {"重型发射器",       "Heavy Launchers",      kWeapHeavy,      4},
-    {"投掷物 / 爆炸物",  "Throwables",           kWeapThrowables, 4},
-    {"战术非致命武器",   "Tactical / Non-Lethal",kWeapTactical,   2},
-    {"近战武器",         "Melee Weapons",        kWeapMelee,     28},
-    {"运动与趣味",       "Sports & Fun",         kWeapSports,    12},
-    {"工具与装备",       "Tools & Gear",         kWeapTools,      6},
+    {"手枪",             "Pistols",              kWeapPistols},
+    {"左轮手枪",         "Revolvers",            kWeapRevolvers},
+    {"冲锋枪",           "SMGs",                 kWeapSmgs},
+    {"霰弹枪",           "Shotguns",             kWeapShotguns},
+    {"突击步枪",         "Assault Rifles",       kWeapRifles},
+    {"卡宾 / 精准步枪",  "Carbines & DMRs",      kWeapCarbines},
+    {"狙击步枪",         "Sniper Rifles",        kWeapSnipers},
+    {"轻机枪",           "LMGs",                 kWeapLmgs},
+    {"重型发射器",       "Heavy Launchers",      kWeapHeavy},
+    {"投掷物 / 爆炸物",  "Throwables",           kWeapThrowables},
+    {"战术非致命武器",   "Tactical / Non-Lethal",kWeapTactical},
+    {"近战武器",         "Melee Weapons",        kWeapMelee},
+    {"运动与趣味",       "Sports & Fun",         kWeapSports},
+    {"工具与装备",       "Tools & Gear",         kWeapTools},
+    {"剧情与 NPC 武器",  "Story & NPC Versions",  kWeapStory},
+    {"隐藏变体",         "Hidden Variants",       kWeapHidden},
 };
-
-inline constexpr int kWeaponCategoryCount = 14;
-inline constexpr int kWeaponTotalCount    = 106;
+inline constexpr int kWeaponCategoryCount = std::size(kWeaponCategories);
+inline constexpr int kWeaponTotalCount = [] {
+    int total = 0;
+    for (const auto& category : kWeaponCategories) total += category.count;
+    return total;
+}();
