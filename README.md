@@ -13,14 +13,15 @@ Standalone native x64 trainer DLL for **Grand Theft Auto VI** (offline story mod
 ## Features
 
 - **Cash** — View, add, remove, fill or clear the active character's wallet. Cash caps at \$20,000. Optional auto-refill triggers below \$15,000. Balance checks exclude bank and stash funds.
-- **Player** — Health and vitals, invincibility, invisibility, wanted levels 0–6, police and civilian reactions, ragdoll protection and movement speed. Noclip uses WASD, Space, Ctrl and Shift.
+- **Player** — Health and vitals, optional health regeneration, invincibility, invisibility, wanted levels 0–6, police and civilian reactions, ragdoll protection and movement speed. Regeneration restores 4% of maximum health every 0.5 seconds after 1.5 seconds without damage. Noclip uses WASD, Space, Ctrl and Shift.
 - **Progression** — Five character attributes, criminal profile and relationship points. Attribute percentages and gym training levels are separate.
 - **Wardrobe** — Character-specific outfits, individual garments, saved looks and batch restoration. Optional wardrobe updates run after the game accepts the outfit.
-- **Weapons** — 130 weapon and tool entries in 16 categories, a tactical loadout, ammo refill, infinite clip and explosive shots. Available items depend on the game build and free weapon slots.
-- **Vehicles** — 327 model entries in 15 categories, local and patrol police cars, model streaming, optional driver placement and replacement of the previous empty vehicle. Includes protection, repairs, power, boost, seatbelt, upright recovery, engine and door controls.
-- **Teleport** — Map waypoints with terrain and collision checks, 12 landmarks, 3 saved positions, forward and vertical jumps. Saved positions retain their exact height.
+- **Weapons** — 130 weapon and tool entries in 16 categories, a tactical loadout, ammo refill for the equipped weapon or all carried weapons, infinite clip and explosive shots. Available items depend on the game build and free weapon slots.
+- **Vehicles** — 327 model entries in 15 categories, local and patrol police cars, model streaming, optional driver placement and replacement of the previous empty vehicle. Includes protection, repairs, automatic cleaning, a km/h speedometer, power, boost, seatbelt, upright recovery, engine and door controls.
+- **Teleport** — Map waypoints with terrain and collision checks, 12 landmarks, 3 saved positions, forward and vertical jumps. Saved positions retain their exact height. Undo Last Teleport restores the previous position and heading for the active character.
 - **World** — Clock presets, time scale, gravity, 33 weather presets, dynamic weather, traffic and pedestrian density, area clearing.
-- **Settings** — English and Simplified Chinese menus. Settings and logs reside in `%LOCALAPPDATA%\GTA6Trainer\`.
+- **Favorites** — Vehicle and weapon categories include saved favorites. Use Right to add an item and Left to remove it. Enter or A spawns the selected item.
+- **Settings** — English and Simplified Chinese menus. Regeneration, automatic cleaning and the speedometer are off by default. Settings and logs reside in `%LOCALAPPDATA%\GTA6Trainer\`.
 
 ## Installation (XSEmuLauncher)
 1. Download `GTA6Trainer-XSEmu.zip` from [Releases](../../releases/latest) (or build from source).

@@ -3,6 +3,7 @@
 #include "natives.h"
 #include "overlay.h"
 #include "spawn.h"
+#include "weapons.h"
 
 #include <windows.h>
 
@@ -231,19 +232,27 @@ Hash currentWeapon(Ped p) {
     return static_cast<Hash>(data[0]);
 }
 
-bool fillAmmo(Ped p, Hash weapon, uint32_t defaultQty = 0, bool equipped = false) {
-    const Hash type = N::GET_PED_AMMO_TYPE_FROM_WEAPON(p, weapon);
-    if (!type) return false;
+int ammoLimit(Ped p, Hash weapon, uint32_t defaultQty = 0) {
     alignas(16) int count[4]{};
     N::GET_MAX_AMMO(p, count, weapon);
     const int amount = count[0] > 0 ? count[0] : static_cast<int>(defaultQty);
-    if (amount <= 0 || amount > 100000) return false;
-    if (N::GET_PED_AMMO_BY_TYPE(p, type) >= amount) return true;
+    return amount > 0 && amount <= 100000 ? amount : 0;
+}
+
+bool setAmmo(Ped p, Hash type, int amount, bool equipped) {
     N::SET_PED_AMMO_BY_TYPE(p, type, amount);
     if (N::GET_PED_AMMO_BY_TYPE(p, type) >= amount) return true;
     if (!equipped) return false;
     N::REFILL_AMMO_IN_CURRENT_PED_WEAPON(p);
     return N::GET_PED_AMMO_BY_TYPE(p, type) >= amount;
+}
+
+bool fillAmmo(Ped p, Hash weapon, uint32_t defaultQty = 0, bool equipped = false) {
+    const Hash type = N::GET_PED_AMMO_TYPE_FROM_WEAPON(p, weapon);
+    if (!type) return false;
+    const int amount = ammoLimit(p, weapon, defaultQty);
+    if (!amount) return false;
+    return N::GET_PED_AMMO_BY_TYPE(p, type) >= amount || setAmmo(p, type, amount, equipped);
 }
 
 bool hasWeapon(Ped p, Hash weapon) {
@@ -591,6 +600,50 @@ std::string refillCurrentWeaponAmmo(bool zh) {
     if (!fillAmmo(p, weapon, 0, true))
         return zh ? "未能确认弹药补充" : "Ammo refill unconfirmed";
     return "";
+}
+
+std::string refillCarriedAmmo(bool zh) {
+    if (g_pendingWeap.deadline || !g_weapQueue.empty() || spawn::weaponGrantPending())
+        return zh ? "请等待武器发放完成" : "Wait for the weapon queue";
+    const Ped p = N::PLAYER_PED_ID();
+    const auto ready = [&]() {
+        return p.valid() && p == N::PLAYER_PED_ID() && !N::IS_PLAYER_SWITCH_IN_PROGRESS() &&
+               N::DOES_ENTITY_EXIST(p) && !N::IS_ENTITY_DEAD(p) && !N::IS_PED_DEAD_OR_DYING(p, TRUE);
+    };
+    if (!ready()) return zh ? "主角未就绪" : "Character not ready";
+
+    // Weapons can share a reserve. Query the equipped weapon even if it is outside the catalog.
+    std::unordered_map<Hash, int> limits;
+    const auto collect = [&](Hash weapon) {
+        const Hash type = N::GET_PED_AMMO_TYPE_FROM_WEAPON(p, weapon);
+        if (type) {
+            int& limit = limits[type];
+            limit = std::max(limit, ammoLimit(p, weapon));
+        }
+        return type;
+    };
+    const Hash equipped = currentWeapon(p);
+    const Hash equippedType = equipped && N::IS_WEAPON_VALID(equipped) ? collect(equipped) : 0;
+    for (const auto& cat : kWeaponCategories) {
+        for (int i = 0; i < cat.count; ++i) {
+            const auto hash = cat.weapons[i].hash;
+            if (hash != equipped && N::IS_WEAPON_VALID(hash) && N::IS_PED_CARRYING_WEAPON(p, hash)) collect(hash);
+        }
+    }
+    if (!ready()) return zh ? "角色已切换，补弹中止" : "Character changed. Refill cancelled";
+    if (limits.empty()) return zh ? "随身没有可补弹的武器" : "No carried weapons use ammo";
+    int filled = 0, full = 0, skipped = 0;
+    for (const auto& [type, limit] : limits) {
+        const int current = N::GET_PED_AMMO_BY_TYPE(p, type);
+        if (!limit || current < 0) ++skipped;
+        else if (current >= limit) ++full;
+        else if (setAmmo(p, type, limit, type == equippedType)) ++filled;
+        else ++skipped;
+    }
+    char message[128];
+    snprintf(message, sizeof(message), zh ? "弹药种类：补满 %d，已满 %d，未确认 %d" : "Ammo: %d filled, %d full, %d unconfirmed",
+             filled, full, skipped);
+    return message;
 }
 
 namespace {

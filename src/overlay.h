@@ -17,7 +17,8 @@ void drawText(const std::string& utf8, float x, float y, float w, float h, float
               Align align = ALIGN_LEFT, bool bold = false);
 void endFrame();
 
-// Floating notification toast (thread-safe)
+// Thread-safe HUD updates. A negative speed hides the readout.
+void setVehicleSpeed(int kph);
 void toast(const std::string& utf8);
 
 }  // namespace overlay

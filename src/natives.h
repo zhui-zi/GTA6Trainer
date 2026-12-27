@@ -100,6 +100,7 @@ inline void  CLEAR_RAGDOLL_BLOCKING_FLAGS(Entity p, Hash flags) { core::invoke<v
 inline BOOL  IS_PED_IN_PARACHUTE_FREE_FALL(Entity p) { return core::invoke<BOOL>(0xF0E3EDFF82317425ull, p); }
 inline BOOL  IS_PED_GETTING_UP(Entity p) { return core::invoke<BOOL>(0x0D0FF113D58B1E2Aull, p); }
 inline BOOL  IS_PED_DIVING(Entity p) { return core::invoke<BOOL>(0x901064EEAAD847DBull, p); }
+inline BOOL  IS_PED_DEAD_OR_DYING(Entity p, BOOL p1) { return core::invoke<BOOL>(0x7736AFC7CCE82124ull, p, p1); }
 inline BOOL  IS_PED_ON_FOOT(Entity p) { return core::invoke<BOOL>(0x4C80A64DFE011982ull, p); }
 inline BOOL  IS_PED_WALKING(Entity p) { return core::invoke<BOOL>(0xD464F8E521B3E7B4ull, p); }
 inline BOOL  IS_PED_RUNNING(Entity p) { return core::invoke<BOOL>(0xE890D75D3AD79003ull, p); }
@@ -176,6 +177,11 @@ inline int    GET_VEHICLE_NUMBER_OF_PASSENGERS(Vehicle v) { return core::invoke<
 inline Entity GET_VEHICLE_PED_IS_USING(Entity p, BOOL p1) { return core::invoke<Entity>(0xE5D157829F6B52FEull, p, p1); }
 inline void   SET_VEHICLE_FIXED(Entity v) { core::invoke<void>(0x562E51A9867EED7Dull, v); }
 inline void   SET_VEHICLE_DIRT_LEVEL(Entity v, float dirt) { core::invoke<void>(0x116EA2F58A73CB9Full, v, dirt); }
+inline void   REMOVE_DECALS_FROM_VEHICLE(Entity v) { core::invoke<void>(0x28D1EA2EEAD34512ull, v); }
+inline float  VI_GET_INTERIOR_DIRT(Entity v) { return core::invoke<float>(0x5F025CB9FDEB6D7Dull, v); }
+inline void   VI_SET_INTERIOR_DIRT(Entity v, float dirt) { core::invoke<void>(0x5575CDEB38C8B5A0ull, v, dirt); }
+inline void   VI_CLEAR_VEHICLE_DIRT(Entity v) { core::invoke<void>(0x64F3F1110638A77Eull, v); }
+inline void   SET_VEHICLE_WET_LEVEL(Entity v, float wet) { core::invoke<void>(0x9042E078A5544F60ull, v, wet); }
 inline void   SET_VEHICLE_TYRES_CAN_BURST(Entity v, BOOL toggle) { core::invoke<void>(0xCAEF901A142F5B16ull, v, toggle); }
 inline void   SET_VEHICLE_FORWARD_SPEED(Entity v, float speed, BOOL p2) { core::invoke<void>(0x60ED09180606D50Bull, v, speed, p2); }
 inline BOOL   SET_VEHICLE_ON_GROUND_PROPERLY(Entity v, BOOL p1, int p2, BOOL p3) { return core::invoke<BOOL>(0xFE1F80AD8D9CCCDAull, v, p1, p2, p3); }

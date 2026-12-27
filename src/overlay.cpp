@@ -52,6 +52,7 @@ bool                 g_dirty = false;
 std::mutex             g_toastMutex;
 std::vector<ToastItem> g_toasts;
 uint64_t               g_toastSeq = 0;
+int                    g_vehicleSpeed = -1;
 
 std::atomic<bool> g_running{false};
 HANDLE            g_thread = nullptr;
@@ -352,6 +353,7 @@ DWORD WINAPI overlayThread(LPVOID) {
         ULONGLONG now = GetTickCount64();
         std::vector<ToastItem> activeToasts;
         uint64_t curToastSeq = 0;
+        int vehicleSpeed = -1;
         ULONGLONG nextExpiry = 0;
         {
             std::lock_guard<std::mutex> lock(g_toastMutex);
@@ -361,6 +363,7 @@ DWORD WINAPI overlayThread(LPVOID) {
                            g_toasts.end());
             if (g_toasts.size() != before) ++g_toastSeq;
             activeToasts = g_toasts;
+            vehicleSpeed = g_vehicleSpeed;
             curToastSeq  = g_toastSeq;
             for (const auto& t : activeToasts) {
                 if (t.until > now && (nextExpiry == 0 || t.until < nextExpiry)) {
@@ -377,7 +380,8 @@ DWORD WINAPI overlayThread(LPVOID) {
             nextWaitMs = INFINITE;
         }
 
-        if (menuCmds.empty() && activeToasts.empty()) {
+        const bool hudEmpty = activeToasts.empty() && vehicleSpeed < 0;
+        if (menuCmds.empty() && hudEmpty) {
             menuSurf.hide();
             toastSurf.hide();
             renderedToastSeq   = curToastSeq;
@@ -395,8 +399,20 @@ DWORD WINAPI overlayThread(LPVOID) {
             continue;
         }
 
+        // A stationary vehicle may produce no HUD events while the game is in the background.
+        if (vehicleSpeed >= 0) {
+            nextWaitMs = std::min<DWORD>(nextWaitMs, 250);
+            if (IsIconic(cachedGameHwnd) || GetForegroundWindow() != cachedGameHwnd) {
+                menuSurf.hide();
+                toastSurf.hide();
+                continue;
+            }
+        }
+
         RECT rc{};
         if (!GetClientRect(cachedGameHwnd, &rc) || rc.right <= 0 || rc.bottom <= 0) {
+            menuSurf.hide();
+            toastSurf.hide();
             nextWaitMs = 500;
             continue;
         }
@@ -416,17 +432,25 @@ DWORD WINAPI overlayThread(LPVOID) {
         }
 
         bool toastDirty = (curToastSeq != renderedToastSeq || activeToasts.size() != renderedToastCount);
-        if (activeToasts.empty()) {
+        if (hudEmpty) {
             toastSurf.hide();
             renderedToastSeq   = curToastSeq;
             renderedToastCount = 0;
         } else if (toastDirty || geomChanged || !toastSurf.shown) {
             std::vector<DrawCmd> toastCmds;
-            toastCmds.reserve(activeToasts.size() * 3);
+            toastCmds.reserve(activeToasts.size() * 3 + 2);
             float ty = 24.0f;
             float tw = 340.0f;
             float th = 34.0f;
             float tx = static_cast<float>(gw) - tw - 24.0f;
+            if (vehicleSpeed >= 0) {
+                constexpr float width = 116.0f;
+                const float x = tx + tw - width;
+                toastCmds.push_back({Kind::FillRect, x, ty, width, th, 6.0f, 0.0f, 0x121420E1u, 0, false, L""});
+                toastCmds.push_back({Kind::Text, x, ty, width, th, 17.0f, 0.0f, 0x00E5FFFFu, ALIGN_CENTER, true,
+                                     std::to_wstring(vehicleSpeed) + L" km/h"});
+                ty += th + 8.0f;
+            }
             for (const auto& t : activeToasts) {
                 toastCmds.push_back({Kind::FillRect, tx, ty, tw, th, 6.0f, 0.0f, 0x121420E1u, 0, false, L""});
                 toastCmds.push_back({Kind::FillRect, tx, ty + 4.0f, 4.0f, th - 8.0f, 2.0f, 0.0f, 0x00E5FFFFu, 0, false, L""});
@@ -503,6 +527,16 @@ void endFrame() {
         }
     }
     if (changed && g_wake) SetEvent(g_wake);
+}
+
+void setVehicleSpeed(int kph) {
+    {
+        std::lock_guard<std::mutex> lock(g_toastMutex);
+        if (g_vehicleSpeed == kph) return;
+        g_vehicleSpeed = kph;
+        ++g_toastSeq;
+    }
+    if (g_wake) SetEvent(g_wake);
 }
 
 void toast(const std::string& utf8) {

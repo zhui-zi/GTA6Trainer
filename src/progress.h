@@ -50,6 +50,7 @@ bool ownsWeapon(uint32_t weaponHash);
 std::string requestWeapon(uint32_t weaponHash, uint32_t ammoQty, const std::string& label,
                           bool autoEquip, bool zh);
 std::string refillCurrentWeaponAmmo(bool zh);
+std::string refillCarriedAmmo(bool zh);
 
 // Wardrobe / Permanent Clothing Ownership
 struct WardrobeGrantResult {

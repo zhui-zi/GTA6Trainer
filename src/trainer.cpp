@@ -102,9 +102,28 @@ struct SavedPos {
     float x = 0, y = 0, z = 0;
 };
 
+template <class T>
+using ModelList = std::vector<const T*>;
+
+template <class T>
+bool contains(const ModelList<T>& list, const T* entry) {
+    return std::find(list.begin(), list.end(), entry) != list.end();
+}
+
+template <class T, size_t Count>
+ModelList<T> availableFavorites(const ModelList<T>& favorites, const ModelList<T> (&lists)[Count]) {
+    ModelList<T> available;
+    for (const T* entry : favorites) {
+        if (std::any_of(std::begin(lists), std::end(lists), [entry](const auto& list) { return contains(list, entry); }))
+            available.push_back(entry);
+    }
+    return available;
+}
+
 struct State {
     bool  zh             = true;
     bool  godMode        = false;
+    bool  autoRegen      = false;
     bool  neverWanted    = false;
     bool  policeIgnore   = false;
     bool  everyoneIgnore = false;
@@ -122,6 +141,8 @@ struct State {
     bool  aimStripMode   = false;
 
     bool  vehGod             = false;
+    bool  keepVehicleClean   = false;
+    bool  speedometer        = false;
     bool  seatbelt           = false;
     bool  warpIntoVeh        = true;
     bool  replaceLastVeh     = true;
@@ -143,17 +164,27 @@ struct State {
     int   relTarget      = 100;
     bool  autoGrantWardrobe = true;
 
+    ModelList<VehModel> favoriteVehicles;
+    ModelList<WeaponModel> favoriteWeapons;
     SavedPos slots[3];
 } g_st;
 
+struct TeleportPoint {
+    Ped owner{};
+    Vector3 pos{};
+    float heading = 0.f;
+} g_lastTeleport;
+
+enum class TeleportMode { Waypoint, Exact, Undo, Forward, Up };
+
 struct TeleportTask {
+    TeleportMode mode = TeleportMode::Waypoint;
     bool active = false;
-    bool exact = false;
     bool returning = false;
     bool found = false;
-    Ped owner{};
     Entity mover{};
-    Vector3 origin{};
+    TeleportPoint origin{};
+    TeleportPoint previous{};
     Vector3 dest{};
     Vector3 landing{};
     std::string label;
@@ -222,6 +253,11 @@ struct PlayerEffects {
     float boost = 0.0f;
     float groundSpeed = 0.f;
     ULONGLONG lastPush = 0;
+    struct Regeneration {
+        int health = 0;
+        ULONGLONG nextCheck = 0;
+        ULONGLONG nextHeal = 0;
+    } regen;
     struct Fall {
         bool airborne = false;
         float peak = 0.f;
@@ -233,6 +269,13 @@ struct VehicleEffects {
     Vehicle vehicle{};
     bool god = false;
     int power = 0;
+    ULONGLONG nextClean = 0;
+    struct SpeedSample {
+        ULONGLONG nextCheck = 0;
+        ULONGLONG measuredAt = 0;
+        Vector3 position{};
+        float measured = -1.f;
+    } speed;
 } g_vehicle;
 struct WantedState {
     int previousCap = -1;
@@ -269,6 +312,7 @@ bool saveConfig(bool showToast = false) {
     }
     f << "zh=" << (g_st.zh ? 1 : 0) << "\n";
     f << "godMode=" << (g_st.godMode ? 1 : 0) << "\n";
+    f << "autoRegen=" << (g_st.autoRegen ? 1 : 0) << "\n";
     f << "neverWanted=" << (g_st.neverWanted ? 1 : 0) << "\n";
     f << "policeIgnore=" << (g_st.policeIgnore ? 1 : 0) << "\n";
     f << "everyoneIgnore=" << (g_st.everyoneIgnore ? 1 : 0) << "\n";
@@ -282,6 +326,8 @@ bool saveConfig(bool showToast = false) {
     f << "explosiveAmmo=" << (g_st.explosiveAmmo ? 1 : 0) << "\n";
     f << "pedsFlee=" << (g_st.pedsFlee ? 1 : 0) << "\n";
     f << "vehGod=" << (g_st.vehGod ? 1 : 0) << "\n";
+    f << "keepVehicleClean=" << (g_st.keepVehicleClean ? 1 : 0) << "\n";
+    f << "speedometer=" << (g_st.speedometer ? 1 : 0) << "\n";
     f << "seatbelt=" << (g_st.seatbelt ? 1 : 0) << "\n";
     f << "warpIntoVeh=" << (g_st.warpIntoVeh ? 1 : 0) << "\n";
     f << "replaceLastVeh=" << (g_st.replaceLastVeh ? 1 : 0) << "\n";
@@ -289,6 +335,8 @@ bool saveConfig(bool showToast = false) {
     f << "vehPowerIdx=" << g_st.vehPowerIdx << "\n";
     f << "noTraffic=" << (g_st.noTraffic ? 1 : 0) << "\n";
     f << "noPeds=" << (g_st.noPeds ? 1 : 0) << "\n";
+    for (auto* m : g_st.favoriteVehicles) f << "favoriteVehicle=" << m->id << "\n";
+    for (auto* w : g_st.favoriteWeapons) f << "favoriteWeapon=" << w->hash << "\n";
     f.precision(9);
     for (int i = 0; i < 3; ++i) {
         if (g_st.slots[i].valid) {
@@ -301,11 +349,26 @@ bool saveConfig(bool showToast = false) {
     return static_cast<bool>(f);
 }
 
+template <class T>
+void setFavorite(ModelList<T>& favorites, const T* entry, bool add) {
+    if (contains(favorites, entry) == add) return;
+    auto previous = favorites;
+    if (add) favorites.push_back(entry);
+    else std::erase(favorites, entry);
+    if (!saveConfig()) {
+        favorites.swap(previous);
+        return;
+    }
+    overlay::toast(add ? L("已加入收藏", "Added to favorites") : L("已取消收藏", "Removed from favorites"));
+}
+
 bool validPosition(Vector3 pos);
 
 void loadConfig() {
     std::ifstream f(configPath().c_str());
     if (!f) return;
+    g_st.favoriteVehicles.clear();
+    g_st.favoriteWeapons.clear();
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -315,6 +378,7 @@ void loadConfig() {
         std::string v = line.substr(eq + 1);
         if (k == "zh") g_st.zh = (v != "0");
         else if (k == "godMode") g_st.godMode = (v == "1");
+        else if (k == "autoRegen") g_st.autoRegen = (v == "1");
         else if (k == "neverWanted") g_st.neverWanted = (v == "1");
         else if (k == "policeIgnore") g_st.policeIgnore = (v == "1");
         else if (k == "everyoneIgnore") g_st.everyoneIgnore = (v == "1");
@@ -328,6 +392,8 @@ void loadConfig() {
         else if (k == "explosiveAmmo") g_st.explosiveAmmo = (v == "1");
         else if (k == "pedsFlee") g_st.pedsFlee = (v == "1");
         else if (k == "vehGod") g_st.vehGod = (v == "1");
+        else if (k == "keepVehicleClean") g_st.keepVehicleClean = (v == "1");
+        else if (k == "speedometer") g_st.speedometer = (v == "1");
         else if (k == "seatbelt") g_st.seatbelt = (v == "1");
         else if (k == "warpIntoVeh") g_st.warpIntoVeh = (v != "0");
         else if (k == "replaceLastVeh") g_st.replaceLastVeh = (v != "0");
@@ -335,7 +401,21 @@ void loadConfig() {
         else if (k == "vehPowerIdx") g_st.vehPowerIdx = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "noTraffic") g_st.noTraffic = (v == "1");
         else if (k == "noPeds") g_st.noPeds = (v == "1");
-        else if (k.rfind("slot", 0) == 0 && k.size() == 5) {
+        else if (k == "favoriteVehicle") {
+            for (const auto& cat : kVehCategories) {
+                for (int i = 0; i < cat.count; ++i) {
+                    const auto* m = &cat.models[i];
+                    if (v == m->id && !contains(g_st.favoriteVehicles, m)) g_st.favoriteVehicles.push_back(m);
+                }
+            }
+        } else if (k == "favoriteWeapon") {
+            for (const auto& cat : kWeaponCategories) {
+                for (int i = 0; i < cat.count; ++i) {
+                    const auto* w = &cat.weapons[i];
+                    if (v == std::to_string(w->hash) && !contains(g_st.favoriteWeapons, w)) g_st.favoriteWeapons.push_back(w);
+                }
+            }
+        } else if (k.rfind("slot", 0) == 0 && k.size() == 5) {
             int idx = k[4] - '0';
             if (idx >= 0 && idx < 3) {
                 float x = 0, y = 0, z = 0;
@@ -388,27 +468,52 @@ bool teleportBusy() {
     return g_tp.active;
 }
 
-void startSafeTeleport(Vector3 dest, const std::string& label, bool exact = false) {
+bool isJump(TeleportMode mode) {
+    return mode == TeleportMode::Forward || mode == TeleportMode::Up;
+}
+
+void startSafeTeleport(Vector3 dest, const std::string& label, TeleportMode mode = TeleportMode::Waypoint) {
     if (teleportBusy()) return;
     const Ped owner = N::PLAYER_PED_ID();
     const Entity mover = currentMover();
     if (!owner.valid() || !mover.valid() || !N::DOES_ENTITY_EXIST(mover) || N::IS_ENTITY_DEAD(mover) ||
-        N::IS_PLAYER_SWITCH_IN_PROGRESS() || !validPosition(dest)) {
+        N::IS_PLAYER_SWITCH_IN_PROGRESS() || N::IS_PED_DEAD_OR_DYING(owner, TRUE)) {
         overlay::toast(L("当前无法传送", "Teleport unavailable"));
         return;
     }
     const Vector3 origin = N::GET_ENTITY_COORDS(mover, FALSE);
-    if (!validPosition(origin)) return;
+    const float heading = N::GET_ENTITY_HEADING(mover);
+    if (mode == TeleportMode::Undo) {
+        if (g_lastTeleport.owner != owner) {
+            overlay::toast(L("没有可撤销的传送", "No teleport to undo"));
+            return;
+        }
+        dest = g_lastTeleport.pos;
+    } else if (mode == TeleportMode::Forward) {
+        dest = N::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(mover, {0.f, 15.f, 0.5f});
+    } else if (mode == TeleportMode::Up) {
+        dest = origin;
+        dest.z += 40.f;
+    }
+    if (!validPosition(origin) || !validPosition(dest) || !std::isfinite(heading)) {
+        overlay::toast(L("传送坐标无效", "Invalid teleport position"));
+        return;
+    }
     releaseNoclip();
+    g_vehicle.speed = {};
     g_tp = {};
     g_tp.active = true;
-    g_tp.exact = exact;
-    g_tp.owner = owner;
+    g_tp.mode = mode;
     g_tp.mover = mover;
-    g_tp.origin = origin;
+    g_tp.origin = {owner, origin, heading};
+    g_tp.previous = g_lastTeleport;
     g_tp.dest = dest;
     g_tp.label = label;
     g_tp.started = GetTickCount64();
+    if (isJump(mode)) {
+        teleportRaw(mover, dest);
+        return;
+    }
     N::FREEZE_ENTITY_POSITION(mover, TRUE);
     N::SET_ENTITY_VELOCITY(mover, {});
     overlay::toast(std::string(L("正在传送: ", "Teleporting: ")) + label);
@@ -419,13 +524,15 @@ void returnFromTeleport(ULONGLONG now) {
     g_tp.returning = true;
     g_tp.watchUntil = 0;
     g_tp.started = now;
-    g_tp.dest = g_tp.origin;
-    g_tp.exact = true;
+    g_lastTeleport = g_tp.previous;
+    g_tp.dest = g_tp.origin.pos;
+    g_tp.mode = TeleportMode::Exact;
     g_tp.found = false;
     g_tp.stableSince = g_tp.groundSince = 0;
     N::FREEZE_ENTITY_POSITION(g_tp.mover, TRUE);
-    N::REQUEST_COLLISION_AT_COORD(g_tp.origin);
-    teleportRaw(g_tp.mover, g_tp.origin);
+    N::REQUEST_COLLISION_AT_COORD(g_tp.origin.pos);
+    teleportRaw(g_tp.mover, g_tp.origin.pos);
+    N::SET_ENTITY_HEADING(g_tp.mover, g_tp.origin.heading);
     overlay::toast(L("落点未就绪，正在返回原位", "Landing unavailable. Returning to start…"));
 }
 
@@ -434,14 +541,29 @@ void tickTeleport() {
     const auto now = GetTickCount64();
     const Entity e = g_tp.mover;
     const bool exists = N::DOES_ENTITY_EXIST(e) != 0;
-    if (!exists || g_tp.owner != N::PLAYER_PED_ID() || e != currentMover() ||
-        N::IS_PLAYER_SWITCH_IN_PROGRESS() || N::IS_ENTITY_DEAD(e)) {
-        if (g_tp.active && exists) {
-            N::REQUEST_COLLISION_AT_COORD(g_tp.origin);
-            teleportRaw(e, g_tp.origin);
+    if (!exists || g_tp.origin.owner != N::PLAYER_PED_ID() || e != currentMover() ||
+        N::IS_PLAYER_SWITCH_IN_PROGRESS() || N::IS_ENTITY_DEAD(e) || N::IS_PED_DEAD_OR_DYING(g_tp.origin.owner, TRUE)) {
+        if (g_tp.active && exists && !isJump(g_tp.mode)) {
+            N::REQUEST_COLLISION_AT_COORD(g_tp.origin.pos);
+            teleportRaw(e, g_tp.origin.pos);
+            N::SET_ENTITY_HEADING(e, g_tp.origin.heading);
             N::FREEZE_ENTITY_POSITION(e, FALSE);
         }
         if (g_tp.active) overlay::toast(L("传送已中止", "Teleport cancelled"));
+        g_tp = {};
+        return;
+    }
+
+    if (isJump(g_tp.mode)) {
+        const auto pos = N::GET_ENTITY_COORDS(e, FALSE);
+        const auto& dest = g_tp.dest;
+        if (validPosition(pos) && std::hypot(pos.x - dest.x, pos.y - dest.y, pos.z - dest.z) < 5.f) {
+            g_lastTeleport = g_tp.origin;
+        } else if (now - g_tp.started < 500) {
+            return;
+        } else {
+            overlay::toast(L("未确认传送成功", "Teleport unconfirmed"));
+        }
         g_tp = {};
         return;
     }
@@ -459,7 +581,8 @@ void tickTeleport() {
 
     const auto elapsed = now - g_tp.started;
     Vector3 at = g_tp.dest;
-    if (!g_tp.exact) {
+    const bool exact = g_tp.mode != TeleportMode::Waypoint;
+    if (!exact) {
         constexpr float heights[] = {40, 140, 8, 280, 450, 650, 850};
         at.z = heights[(elapsed / 750) % std::size(heights)];
     }
@@ -471,8 +594,8 @@ void tickTeleport() {
         g_tp.groundSince = now;
         g_tp.groundZ = z;
     }
-    const bool candidate = g_tp.exact || surface;
-    if (surface && !g_tp.exact) at.z = z + (e == g_tp.owner ? 1.0f : 1.35f);
+    const bool candidate = exact || surface;
+    if (surface && !exact) at.z = z + (e == g_tp.origin.owner ? 1.0f : 1.35f);
     if (!candidate || !g_tp.found || std::abs(at.z - g_tp.landing.z) > 0.25f) {
         g_tp.stableSince = now;
     }
@@ -482,20 +605,25 @@ void tickTeleport() {
     teleportRaw(e, at);
     // Some locations return stable terrain before the collision flag updates.
     const bool stableGround = g_tp.groundSince && now - g_tp.groundSince >= 600;
-    const bool loaded = candidate && now - g_tp.stableSince >= 250 &&
+    const auto pos = N::GET_ENTITY_COORDS(e, FALSE);
+    const bool arrived = validPosition(pos) && std::hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z) < 5.f;
+    const bool loaded = candidate && arrived && now - g_tp.stableSince >= 250 &&
                         (N::HAS_COLLISION_LOADED_AROUND_ENTITY(e) || stableGround);
     if (!loaded) {
         if (elapsed < (g_tp.returning ? 3000ull : 10000ull)) return;
         if (!g_tp.returning) return returnFromTeleport(now);
     }
+    if (g_tp.returning) N::SET_ENTITY_HEADING(e, g_tp.origin.heading);
+    else if (g_tp.mode == TeleportMode::Undo) N::SET_ENTITY_HEADING(e, g_tp.previous.heading);
     N::SET_ENTITY_VELOCITY(e, {});
     N::FREEZE_ENTITY_POSITION(e, FALSE);
     g_tp.active = false;
     if (g_tp.returning) {
         overlay::toast(loaded ? L("传送失败，已返回原位", "Teleport failed. Returned to start.")
-                              : L("已返回原坐标，地面加载未确认", "Returned to start. Ground unconfirmed."));
+                              : L("未能确认返回原位", "Return to start unconfirmed"));
         g_tp = {};
     } else {
+        g_lastTeleport = g_tp.mode == TeleportMode::Undo ? TeleportPoint{} : g_tp.origin;
         g_tp.watchUntil = now + 2500;
         overlay::toast(std::string(L("已到达: ", "Arrived: ")) + g_tp.label);
     }
@@ -557,6 +685,47 @@ void healPlayer() {
     overlay::toast(L("已补满生命与全部状态", "Health & vitals refilled"));
 }
 
+void tickRegeneration(Ped p) {
+    auto& regen = g_player.regen;
+    if (!g_st.autoRegen) {
+        regen = {};
+        return;
+    }
+    const auto now = GetTickCount64();
+    if (now < regen.nextCheck) return;
+    regen.nextCheck = now + 100;
+    if (N::IS_PLAYER_SWITCH_IN_PROGRESS() || !N::DOES_ENTITY_EXIST(p) ||
+        N::IS_ENTITY_DEAD(p) || N::IS_PED_DEAD_OR_DYING(p, TRUE)) {
+        regen.health = 0;
+        return;
+    }
+    const int health = N::GET_ENTITY_HEALTH(p);
+    if (regen.health <= 0 || health < regen.health) regen.nextHeal = now + 1500;
+    regen.health = health;
+    if (health <= 0 || now < regen.nextHeal) return;
+    const int maxHp = N::GET_ENTITY_MAX_HEALTH(p, FALSE);
+    regen.nextHeal = now + 500;
+    if (health >= maxHp) return;
+    regen.health += std::min(maxHp - health, std::max(1, maxHp / 25));
+    N::SET_ENTITY_HEALTH(p, regen.health, Entity{}, FALSE, FALSE);
+}
+
+void cleanVehicle(Vehicle v) {
+    N::REMOVE_DECALS_FROM_VEHICLE(v);
+    N::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
+    // Some models lack the dirt record required by the wetness and mud natives.
+    if (core::gameBuild() != 1794606036u) return;
+    bool hasDirtRecord = N::VI_GET_INTERIOR_DIRT(v) > 0.f;
+    if (!hasDirtRecord) {
+        N::VI_SET_INTERIOR_DIRT(v, 0.5f);
+        hasDirtRecord = N::VI_GET_INTERIOR_DIRT(v) > 0.f;
+        N::VI_SET_INTERIOR_DIRT(v, 0.f);
+    }
+    if (!hasDirtRecord) return;
+    N::VI_CLEAR_VEHICLE_DIRT(v);
+    N::SET_VEHICLE_WET_LEVEL(v, 0.f);
+}
+
 void repairVehicle() {
     Ped p = N::PLAYER_PED_ID();
     Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Entity{};
@@ -565,7 +734,7 @@ void repairVehicle() {
         return;
     }
     N::SET_VEHICLE_FIXED(v);
-    N::SET_VEHICLE_DIRT_LEVEL(v, 0.0f);
+    cleanVehicle(v);
     N::SET_VEHICLE_ENGINE_HEALTH(v, 1000.0f);
     N::SET_VEHICLE_BODY_HEALTH(v, 1000.0f);
     N::SET_VEHICLE_PETROL_TANK_HEALTH(v, 1000.0f);
@@ -851,6 +1020,63 @@ void setVehicleProtection(Vehicle v, bool on) {
     N::SET_DISABLE_VEHICLE_ENGINE_FIRES(v, on);
 }
 
+void tickVehicleUtilities(Vehicle v) {
+    static int displayed = -1;
+    const auto show = [](int kph) {
+        if (displayed == kph) return;
+        displayed = kph;
+        overlay::setVehicleSpeed(kph);
+    };
+    auto& speed = g_vehicle.speed;
+    const auto now = GetTickCount64();
+    if (!g_st.speedometer || !v.valid()) {
+        speed = {};
+        show(-1);
+    }
+    if (!g_st.keepVehicleClean) g_vehicle.nextClean = 0;
+    const bool clean = g_st.keepVehicleClean && now >= g_vehicle.nextClean;
+    const bool sample = g_st.speedometer && now >= speed.nextCheck;
+    if (!v.valid() || (!clean && !sample)) return;
+    if (N::IS_PLAYER_SWITCH_IN_PROGRESS() || !N::DOES_ENTITY_EXIST(v) || N::IS_ENTITY_DEAD(v) ||
+        N::IS_PED_DEAD_OR_DYING(g_player.ped, TRUE)) {
+        speed = {};
+        speed.nextCheck = g_vehicle.nextClean = now + 100;
+        show(-1);
+        return;
+    }
+    if (clean) {
+        cleanVehicle(v);
+        g_vehicle.nextClean = now + 500;
+    }
+    if (!sample) return;
+    if (g_tp.active || g_st.noclip) {
+        speed = {};
+        show(-1);
+        return;
+    }
+    speed.nextCheck = now + 100;
+    const float raw = N::GET_ENTITY_SPEED(v);
+    const bool valid = std::isfinite(raw) && raw >= 0.f && raw < 500.f;
+    // Some runners report zero while moving. Ignore jumps and long gaps between samples.
+    if (valid && raw > 0.f) {
+        speed.measuredAt = 0;
+        speed.measured = -1.f;
+    } else if (!speed.measuredAt || now - speed.measuredAt >= 500) {
+        const Vector3 pos = N::GET_ENTITY_COORDS(v, FALSE);
+        const auto dt = now - speed.measuredAt;
+        speed.measured = -1.f;
+        if (speed.measuredAt && dt <= 1000 && validPosition(pos)) {
+            const auto& old = speed.position;
+            const float mps = std::hypot(pos.x - old.x, pos.y - old.y, pos.z - old.z) * 1000.f / dt;
+            if (mps < 500.f) speed.measured = mps;
+        }
+        speed.position = pos;
+        speed.measuredAt = validPosition(pos) ? now : 0;
+    }
+    const float mps = !valid || (raw == 0.f && speed.measured >= 1.f) ? speed.measured : raw;
+    show(mps < 0.f ? -1 : static_cast<int>(std::lround(mps * 3.6f)));
+}
+
 void tickVehicleEffects(Vehicle v) {
     const bool changed = v != g_vehicle.vehicle;
     if (changed && g_vehicle.vehicle.valid() && N::DOES_ENTITY_EXIST(g_vehicle.vehicle)) {
@@ -858,6 +1084,7 @@ void tickVehicleEffects(Vehicle v) {
         if (g_vehicle.power) N::SET_VEHICLE_CHEAT_POWER_INCREASE(g_vehicle.vehicle, 0.0f);
     }
     if (changed) g_vehicle = {v};
+    tickVehicleUtilities(v);
     if (!v.valid()) return;
     if (g_st.vehGod || g_vehicle.god) setVehicleProtection(v, g_st.vehGod);
     g_vehicle.god = g_st.vehGod;
@@ -952,6 +1179,7 @@ void tickContinuousFeatures() {
         releaseWantedCap();
         g_wanted = {};
         g_player = {p};
+        g_lastTeleport = {};
     }
     Vehicle v = p.valid() ? N::GET_VEHICLE_PED_IS_USING(p, FALSE) : Vehicle{};
     tickVehicleEffects(v);
@@ -964,6 +1192,7 @@ void tickContinuousFeatures() {
     }
     if (g_st.timeScaleIdx != 2) N::SET_TIME_SCALE(kTimeScales[g_st.timeScaleIdx]);
     const bool policeCar = v.valid() && g_st.policeCarNoWanted && spawn::isInSpawnedPoliceCar();
+    tickRegeneration(p);
     tickWanted(p, policeCar);
     applyPlayerEffects(p, true, v.valid(), policeCar);
 
@@ -1075,8 +1304,9 @@ std::string formatNearbyPedShort(const spawn::NearbyPed& np, int rank1Based) {
     return buf;
 }
 
-std::vector<const VehModel*> g_vehicleLists[kVehCategoryCount];
-std::vector<const WeaponModel*> g_weaponLists[kWeaponCategoryCount];
+constexpr int kFavorites = -1;
+ModelList<VehModel> g_vehicleLists[kVehCategoryCount];
+ModelList<WeaponModel> g_weaponLists[kWeaponCategoryCount];
 
 void pushPage(Page p) {
     g_navStack.push_back({g_page, g_sel, g_scroll});
@@ -1169,10 +1399,14 @@ std::string pageTitle(Page p) {
         case Page::TargetOutfitRemove: return L("移除指定角色服装 (按距离选择)", "Remove Ped Clothing (By Distance)");
         case Page::Weapons:          return L("武器与战斗", "Weapons & Combat");
         case Page::SpawnWeapCats:    return L("刷出武器 — 选择分类", "Spawn Weapon — Category");
-        case Page::SpawnWeapList:    return L(kWeaponCategories[g_weapCatIdx].zh, kWeaponCategories[g_weapCatIdx].en);
+        case Page::SpawnWeapList:
+            if (g_weapCatIdx == kFavorites) return L("武器收藏", "Favorite Weapons");
+            return L(kWeaponCategories[g_weapCatIdx].zh, kWeaponCategories[g_weapCatIdx].en);
         case Page::Vehicle:          return L("载具管理", "Vehicles");
         case Page::SpawnVehCats:     return L("刷出载具 — 选择分类", "Spawn Vehicle — Category");
-        case Page::SpawnVehList:     return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
+        case Page::SpawnVehList:
+            if (g_vehCatIdx == kFavorites) return L("载具收藏", "Favorite Vehicles");
+            return L(kVehCategories[g_vehCatIdx].zh, kVehCategories[g_vehCatIdx].en);
         case Page::Teleport:         return L("传送与位置", "Teleport");
         case Page::Landmarks:        return L("莱奥尼达热门地标", "Leonida Landmarks");
         case Page::TeleportSlots:    return L("自定义坐标槽位", "Saved Position Slots");
@@ -1227,6 +1461,7 @@ std::vector<MenuItem> buildItems(Page page) {
         addSub("现金管理",                      "Cash",                    Page::PlayerCash);
         addTog("无敌模式", "God Mode", g_st.godMode);
         addAct("满血满状态", "Heal & Max Vitals", healPlayer);
+        addTog("自动回血", "Health Regeneration", g_st.autoRegen);
         addTog("隐身模式", "Invisible", g_st.invisible);
         addTog("防摔倒 / 防布娃娃", "No Ragdoll", g_st.noRagdoll);
         {
@@ -1599,9 +1834,18 @@ std::vector<MenuItem> buildItems(Page page) {
             if (!err.empty()) overlay::toast(err);
             else overlay::toast(L("当前武器弹药已补满", "Current weapon ammo refilled"));
         });
+        addAct("补满全部随身武器弹药", "Refill All Carried Ammo", []() {
+            overlay::toast(progress::refillCarriedAmmo(g_st.zh));
+        });
         addTog("无限弹夹 (免换弹)", "Infinite Ammo Clip", g_st.infAmmo);
         addTog("爆炸瞄准射击", "Explosive Aim Shots", g_st.explosiveAmmo);
     } else if (page == Page::SpawnWeapCats) {
+        const auto favorites = availableFavorites(g_st.favoriteWeapons, g_weaponLists);
+        const auto title = std::string(L("★ 武器收藏", "★ Favorite Weapons")) + " (" + std::to_string(favorites.size()) + ")";
+        items.push_back({title, ">", ItemKind::Submenu, false, []() {
+            g_weapCatIdx = kFavorites;
+            pushPage(Page::SpawnWeapList);
+        }, nullptr});
         for (int i = 0; i < kWeaponCategoryCount; ++i) {
             const auto& cat = kWeaponCategories[i];
             const auto count = g_weaponLists[i].size();
@@ -1612,17 +1856,21 @@ std::vector<MenuItem> buildItems(Page page) {
                 pushPage(Page::SpawnWeapList);
             }, nullptr});
         }
-        if (items.empty()) addInfo("当前没有可用的武器", "No weapons available", "");
+        if (items.size() == 1) addInfo("当前没有可用的武器", "No weapons available", "");
     } else if (page == Page::SpawnWeapList) {
-        for (const auto* entry : g_weaponLists[g_weapCatIdx]) {
+        const auto favorites = g_weapCatIdx == kFavorites ? availableFavorites(g_st.favoriteWeapons, g_weaponLists) : ModelList<WeaponModel>{};
+        const auto& list = g_weapCatIdx == kFavorites ? favorites : g_weaponLists[g_weapCatIdx];
+        if (list.empty()) addInfo("请在分类列表中按 → 收藏", "Press → on a category item to favorite it", "");
+        for (const auto* entry : list) {
             const auto& w = *entry;
             std::string displayName = L(w.zh, w.en);
             bool owned = progress::ownsWeapon(w.hash);
             std::string badge = owned ? L("已持有/装备", "Owned") : L("刷出", "Spawn");
-            items.push_back({displayName, badge, ItemKind::Action, false, [w, displayName]() {
+            const auto label = contains(g_st.favoriteWeapons, entry) ? "★ " + displayName : displayName;
+            items.push_back({label, badge, ItemKind::Action, false, [w, displayName]() {
                 std::string err = progress::requestWeapon(w.hash, w.defaultAmmo, displayName, true, g_st.zh);
                 if (!err.empty()) overlay::toast(err);
-            }, nullptr});
+            }, [entry](int dir) { setFavorite(g_st.favoriteWeapons, entry, dir > 0); }});
         }
     } else if (page == Page::Vehicle) {
         addSub("刷出载具与警车", "Spawn Vehicles & Police Cars", Page::SpawnVehCats);
@@ -1641,6 +1889,8 @@ std::vector<MenuItem> buildItems(Page page) {
             });
         }
         addAct("修复并清洗当前载具", "Repair & Clean Vehicle", repairVehicle);
+        addTog("保持载具清洁", "Keep Vehicle Clean", g_st.keepVehicleClean);
+        addTog("车速表 (km/h)", "Speedometer (km/h)", g_st.speedometer);
         addAct("瞬时氮气推进", "Instant Nitro Boost", boostVehicle);
         addAct("翻转回正载具", "Flip Vehicle Upright", []() {
             Ped p = N::PLAYER_PED_ID();
@@ -1681,6 +1931,12 @@ std::vector<MenuItem> buildItems(Page page) {
             }
         });
     } else if (page == Page::SpawnVehCats) {
+        const auto favorites = availableFavorites(g_st.favoriteVehicles, g_vehicleLists);
+        const auto title = std::string(L("★ 载具收藏", "★ Favorite Vehicles")) + " (" + std::to_string(favorites.size()) + ")";
+        items.push_back({title, ">", ItemKind::Submenu, false, []() {
+            g_vehCatIdx = kFavorites;
+            pushPage(Page::SpawnVehList);
+        }, nullptr});
         addAct("★ 刷出当前辖区真警车 (带警灯警笛)", "★ Spawn Local Police Cruiser", []() {
             std::string label = L("当前辖区警车", "Local Police Cruiser");
             std::string err = spawn::requestPoliceCar(true, label, g_st.warpIntoVeh,
@@ -1706,10 +1962,14 @@ std::vector<MenuItem> buildItems(Page page) {
             }, nullptr});
         }
     } else if (page == Page::SpawnVehList) {
-        for (const auto* entry : g_vehicleLists[g_vehCatIdx]) {
+        const auto favorites = g_vehCatIdx == kFavorites ? availableFavorites(g_st.favoriteVehicles, g_vehicleLists) : ModelList<VehModel>{};
+        const auto& list = g_vehCatIdx == kFavorites ? favorites : g_vehicleLists[g_vehCatIdx];
+        if (list.empty()) addInfo("请在分类列表中按 → 收藏", "Press → on a category item to favorite it", "");
+        for (const auto* entry : list) {
             const auto& m = *entry;
             std::string displayName = L(m.zh, m.en);
-            items.push_back({displayName, m.id, ItemKind::Action, false, [m, displayName]() {
+            const auto label = contains(g_st.favoriteVehicles, entry) ? "★ " + displayName : displayName;
+            items.push_back({label, m.id, ItemKind::Action, false, [m, displayName]() {
                 std::string err = spawn::requestVehicle(m.key, displayName, m.kind,
                                                         g_st.warpIntoVeh && m.hasDriverSeat, g_st.replaceLastVeh, g_st.zh);
                 if (!err.empty()) {
@@ -1717,7 +1977,7 @@ std::vector<MenuItem> buildItems(Page page) {
                 } else {
                     overlay::toast(std::string(L("正在刷出: ", "Spawning: ")) + displayName);
                 }
-            }, nullptr});
+            }, [entry](int dir) { setFavorite(g_st.favoriteVehicles, entry, dir > 0); }});
         }
     } else if (page == Page::Teleport) {
         addAct("传送至地图标记点 (Waypoint)", "Teleport to Waypoint", []() {
@@ -1728,29 +1988,21 @@ std::vector<MenuItem> buildItems(Page page) {
             Vector3 wp = N::GET_WAYPOINT_COORDS();
             startSafeTeleport(wp, L("地图标记点", "Waypoint"));
         });
+        addAct("撤销上次传送", "Undo Last Teleport", []() {
+            startSafeTeleport({}, L("原位置", "Previous Position"), TeleportMode::Undo);
+        });
         addSub("莱奥尼达热门地标 (12处)", "Leonida Landmarks (12)", Page::Landmarks);
         addSub("自定义坐标槽位 (3组)", "Saved Position Slots (3)", Page::TeleportSlots);
         addAct("向前方穿墙传送 15m", "Teleport Forward 15m", []() {
-            if (teleportBusy()) return;
-            g_tp.watchUntil = 0;
-            Entity e = currentMover();
-            if (!e.valid()) return;
-            Vector3 next = N::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(e, Vector3{0.0f, 15.0f, 0.5f, 0.0f});
-            teleportRaw(e, next);
+            startSafeTeleport({}, "", TeleportMode::Forward);
         });
         addAct("向高空传送 40m", "Teleport Up 40m", []() {
-            if (teleportBusy()) return;
-            g_tp.watchUntil = 0;
-            Entity e = currentMover();
-            if (!e.valid()) return;
-            Vector3 pos = N::GET_ENTITY_COORDS(e, FALSE);
-            pos.z += 40.0f;
-            teleportRaw(e, pos);
+            startSafeTeleport({}, "", TeleportMode::Up);
         });
     } else if (page == Page::Landmarks) {
         for (const auto& lm : kLandmarks) {
             items.push_back({L(lm.zh, lm.en), "", ItemKind::Action, false, [lm]() {
-                startSafeTeleport(Vector3{lm.x, lm.y, lm.z, 0.0f}, L(lm.zh, lm.en), true);
+                startSafeTeleport(Vector3{lm.x, lm.y, lm.z, 0.0f}, L(lm.zh, lm.en), TeleportMode::Exact);
             }, nullptr});
         }
     } else if (page == Page::TeleportSlots) {
@@ -1781,7 +2033,7 @@ std::vector<MenuItem> buildItems(Page page) {
                     return;
                 }
                 startSafeTeleport(Vector3{g_st.slots[i].x, g_st.slots[i].y, g_st.slots[i].z, 0.0f},
-                                  std::string(L("槽位 ", "Slot ")) + std::to_string(i + 1), true);
+                                  std::string(L("槽位 ", "Slot ")) + std::to_string(i + 1), TeleportMode::Exact);
             }, nullptr});
         }
     } else if (page == Page::World) {
@@ -1974,9 +2226,12 @@ void renderMenu(const std::vector<MenuItem>& items) {
     // Footer hints
     float fy = kY + totalH - kFooterH;
     overlay::drawRect(kX + 1.0f, fy, kW - 2.0f, kFooterH - 1.0f, 0x0B0D17E6, 8.0f);
-    overlay::drawText(L("↑↓ 选择   ←→ 调节   Enter 确认   Back 返回   F5 隐藏",
-                        "↑↓ Move   ←→ Adjust   Enter Select   Back Return   F5 Hide"),
-                      kX + 12.0f, fy, kW - 24.0f, kFooterH, 11.5f, 0x8A96B8FF, overlay::ALIGN_CENTER, false);
+    const bool spawnList = g_page == Page::SpawnVehList || g_page == Page::SpawnWeapList;
+    const char* hint = spawnList
+        ? L("→ 收藏   ← 取消收藏   Enter 刷出   Back 返回", "→ Favorite   ← Remove   Enter Spawn   Back Return")
+        : L("↑↓ 选择   ←→ 调节   Enter 确认   Back 返回   F5 隐藏",
+            "↑↓ Move   ←→ Adjust   Enter Select   Back Return   F5 Hide");
+    overlay::drawText(hint, kX + 12.0f, fy, kW - 24.0f, kFooterH, 11.5f, 0x8A96B8FF, overlay::ALIGN_CENTER, false);
 
     overlay::endFrame();
 }
